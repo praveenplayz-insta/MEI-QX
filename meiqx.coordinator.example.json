@@ -10,6 +10,7 @@
     "router": {
       "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
       "backend": "llama.cpp",
+      "roles": ["coordinator"],
       "llama_server": "llama-server",
       "model_path": "models/router.gguf",
       "default_context_tokens": 1024,
@@ -26,6 +27,7 @@
     "coder": {
       "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
       "backend": "llama.cpp",
+      "roles": ["coding"],
       "llama_server": "llama-server",
       "model_path": "models/coder.gguf",
       "default_context_tokens": 2048,
@@ -42,6 +44,7 @@
     "reviewer": {
       "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
       "backend": "llama.cpp",
+      "roles": ["code-review", "verification"],
       "llama_server": "llama-server",
       "model_path": "models/reviewer.gguf",
       "default_context_tokens": 2048,
@@ -54,18 +57,91 @@
       "threads": 4,
       "startup_timeout_seconds": 120,
       "api_timeout_seconds": 1200
+    },
+    "researcher": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "roles": ["research"],
+      "llama_server": "llama-server",
+      "model_path": "models/researcher.gguf",
+      "default_context_tokens": 2048,
+      "max_context_tokens": 8192,
+      "model_weights_mb": 2000,
+      "runtime_overhead_mb": 450,
+      "kv_cache_mb_per_1k_tokens": 64,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1200
+    },
+    "reasoner": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "roles": ["reasoning", "planning"],
+      "llama_server": "llama-server",
+      "model_path": "models/reasoner.gguf",
+      "default_context_tokens": 2048,
+      "max_context_tokens": 8192,
+      "model_weights_mb": 2200,
+      "runtime_overhead_mb": 450,
+      "kv_cache_mb_per_1k_tokens": 64,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1200
+    },
+    "mathematician": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "roles": ["mathematics"],
+      "llama_server": "llama-server",
+      "model_path": "models/mathematician.gguf",
+      "default_context_tokens": 2048,
+      "max_context_tokens": 8192,
+      "model_weights_mb": 1600,
+      "runtime_overhead_mb": 450,
+      "kv_cache_mb_per_1k_tokens": 64,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1200
+    },
+    "designer": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "roles": ["design", "creative"],
+      "llama_server": "llama-server",
+      "model_path": "models/designer.gguf",
+      "default_context_tokens": 2048,
+      "max_context_tokens": 8192,
+      "model_weights_mb": 2000,
+      "runtime_overhead_mb": 450,
+      "kv_cache_mb_per_1k_tokens": 64,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1200
     }
   },
   "coordinator": {
     "model": "router",
-    "allowed_workflows": ["coding-review"],
+    "allowed_workflows": [
+      "coding-review",
+      "research-synthesis",
+      "math-solve",
+      "design-brief"
+    ],
     "context_tokens": 1024,
     "max_tokens": 256,
     "system_prompt": "You are the MEI-QX coordinator. Select exactly one workflow from the allow-list. Never invent workflow or model names. Return only JSON with two keys: workflow and task. The workflow must exactly match an allowed name. The task must be a concise string describing the user's goal."
   },
   "workflows": {
     "coding-review": {
-      "description": "A coding specialist creates the solution, then a reviewer checks and improves it.",
+      "description": "A coding specialist creates the solution, then an independent reviewer checks and improves it.",
       "stages": [
         {
           "name": "coding-specialist",
@@ -82,6 +158,61 @@
           "temperature": 0.1,
           "max_tokens": 800,
           "system_prompt": "You are an independent code reviewer. Inspect the previous specialist output for correctness, security, edge cases, and maintainability. Return an improved final answer and mention any remaining uncertainty."
+        }
+      ]
+    },
+    "research-synthesis": {
+      "description": "A research specialist organizes the question and a reasoning specialist synthesizes a careful answer.",
+      "stages": [
+        {
+          "name": "research-specialist",
+          "model": "researcher",
+          "context_tokens": 2048,
+          "temperature": 0.2,
+          "max_tokens": 1400,
+          "system_prompt": "You are the research specialist. Break the subject into important claims, evidence requirements, uncertainties, and a concise structured research brief. Do not invent sources."
+        },
+        {
+          "name": "reasoning-specialist",
+          "model": "reasoner",
+          "context_tokens": 2048,
+          "temperature": 0.2,
+          "max_tokens": 1000,
+          "system_prompt": "You are the reasoning specialist. Audit the research brief, distinguish facts from assumptions, identify gaps, and produce a coherent synthesis."
+        }
+      ]
+    },
+    "math-solve": {
+      "description": "A mathematics specialist solves the problem and the reviewer checks the derivation.",
+      "stages": [
+        {
+          "name": "mathematics-specialist",
+          "model": "mathematician",
+          "context_tokens": 2048,
+          "temperature": 0.1,
+          "max_tokens": 1000,
+          "system_prompt": "You are the mathematics specialist. Solve step by step, show formulas, and verify the final result."
+        },
+        {
+          "name": "solution-reviewer",
+          "model": "reviewer",
+          "context_tokens": 2048,
+          "temperature": 0.1,
+          "max_tokens": 700,
+          "system_prompt": "Check every mathematical step, arithmetic operation, unit, and final result. Correct errors before returning the answer."
+        }
+      ]
+    },
+    "design-brief": {
+      "description": "A design specialist turns a user brief into a structured design specification.",
+      "stages": [
+        {
+          "name": "design-specialist",
+          "model": "designer",
+          "context_tokens": 2048,
+          "temperature": 0.4,
+          "max_tokens": 1200,
+          "system_prompt": "You are the design specialist. Convert the request into a clear visual/product design brief, including layout, hierarchy, style, constraints, and implementation notes."
         }
       ]
     }
