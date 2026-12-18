@@ -192,7 +192,7 @@ def _generation_evaluation(model, tokenizer, examples, config, torch):
     }
 
 
-def _make_training_arguments(TrainingArguments, config, output_dir, bf16):
+def _make_training_arguments(TrainingArguments, config, output_dir, bf16, *, cpu_mode=False):
     parameters = inspect.signature(TrainingArguments.__init__).parameters
     kwargs = {
         "output_dir": str(output_dir / "checkpoints"),
@@ -204,13 +204,14 @@ def _make_training_arguments(TrainingArguments, config, output_dir, bf16):
         "logging_steps": 5,
         "save_strategy": "epoch",
         "save_total_limit": 2,
-        "fp16": not bf16,
-        "bf16": bf16,
-        "optim": "paged_adamw_8bit",
+        "fp16": False if cpu_mode else not bf16,
+        "bf16": False if cpu_mode else bf16,
+        "optim": "adamw_torch" if cpu_mode else "paged_adamw_8bit",
         "gradient_checkpointing": config["gradient_checkpointing"],
         "report_to": "none",
         "remove_unused_columns": False,
         "dataloader_num_workers": 0,
+        "dataloader_pin_memory": not cpu_mode,
         "seed": config["seed"],
         "data_seed": config["seed"],
         "max_grad_norm": 0.3,
@@ -226,59 +227,79 @@ def _make_training_arguments(TrainingArguments, config, output_dir, bf16):
 
 
 def run_qlora_training(prepared):
-    """Run one model's QLoRA job and save adapter plus before/after metrics."""
+    """Run one CUDA QLoRA or CPU LoRA job and save its adapter and evaluation report."""
     if sys.version_info < (3, 11):
-        raise RuntimeError("QLoRA training requires Python 3.11 or newer; the normal MEI-QX runtime still supports Python 3.10.")
+        raise RuntimeError("Specialist training requires Python 3.11 or newer; normal MEI-QX runtime still supports Python 3.10.")
 
     try:
         import torch
-        from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+        from peft import LoraConfig, get_peft_model
         from transformers import (
             AutoModelForCausalLM,
             AutoTokenizer,
-            BitsAndBytesConfig,
             Trainer,
             TrainingArguments,
             set_seed,
         )
     except ImportError as exc:
         raise RuntimeError(
-            "Training dependencies are missing. Install MEI-QX with: pip install -e '.[training]'"
+            "Training dependencies are missing. Install MEI-QX with the matching extra: "
+            "pip install -e '.[training-cpu]' for CPU LoRA or '.[training]' for CUDA QLoRA."
         ) from exc
 
     config = prepared["config"]
+    training_method = config.get("training_method", "qlora")
+    if training_method not in {"qlora", "lora_cpu"}:
+        raise ValueError(f"Unsupported training method: {training_method}")
+    cpu_mode = training_method == "lora_cpu"
     output_dir = Path(config["output_dir"]).expanduser().resolve()
     if output_dir.exists() and any(output_dir.iterdir()):
         raise ValueError(
             f"Output directory is not empty: {output_dir}. Choose a new output_dir to protect previous checkpoints."
         )
-
-    if not torch.cuda.is_available():
-        raise RuntimeError("QLoRA training requires a CUDA GPU. Run this command in a CUDA-enabled Kaggle notebook.")
     if int(os.environ.get("WORLD_SIZE", "1")) > 1:
         raise RuntimeError("Distributed/multi-process training is disabled; MEI-QX trains one specialist model at a time.")
 
-    gpu_index = torch.cuda.current_device()
-    gpu_name = torch.cuda.get_device_name(gpu_index)
-    total_memory_gb = torch.cuda.get_device_properties(gpu_index).total_memory / (1024 ** 3)
-    free_bytes, _ = torch.cuda.mem_get_info(gpu_index)
-    free_memory_gb = free_bytes / (1024 ** 3)
-    if free_memory_gb < config["min_gpu_memory_gb"]:
-        raise RuntimeError(
-            f"GPU has {free_memory_gb:.1f} GiB free of {total_memory_gb:.1f} GiB total; "
-            f"config requires at least {config['min_gpu_memory_gb']:.1f} GiB free. "
-            "Close other GPU workloads or choose a smaller base model/configuration."
-        )
+    if cpu_mode:
+        if config["load_in_4bit"]:
+            raise ValueError("CPU LoRA cannot use 4-bit bitsandbytes quantization; set load_in_4bit=false.")
+        cpu_threads = config["cpu_num_threads"]
+        torch.set_num_threads(cpu_threads)
+        bf16 = False
+        compute_dtype = torch.float32
+        accelerator_name = f"CPU ({cpu_threads} PyTorch threads)"
+        total_memory_gb = None
+        free_memory_gb = None
+        gpu_index = None
+    else:
+        if not torch.cuda.is_available():
+            raise RuntimeError("This configuration uses 4-bit QLoRA and requires CUDA. Select training_method='lora_cpu' for CPU LoRA.")
+        from peft import prepare_model_for_kbit_training
+        from transformers import BitsAndBytesConfig
+
+        gpu_index = torch.cuda.current_device()
+        accelerator_name = torch.cuda.get_device_name(gpu_index)
+        total_memory_gb = torch.cuda.get_device_properties(gpu_index).total_memory / (1024 ** 3)
+        free_bytes, _ = torch.cuda.mem_get_info(gpu_index)
+        free_memory_gb = free_bytes / (1024 ** 3)
+        if free_memory_gb < config["min_gpu_memory_gb"]:
+            raise RuntimeError(
+                f"GPU has {free_memory_gb:.1f} GiB free of {total_memory_gb:.1f} GiB total; "
+                f"config requires at least {config['min_gpu_memory_gb']:.1f} GiB free. "
+                "Close other GPU workloads or choose a smaller base model/configuration."
+            )
+        bf16 = bool(torch.cuda.is_bf16_supported())
+        compute_dtype = torch.bfloat16 if bf16 else torch.float16
 
     lock_path = config["lock_file"]
     output_dir.mkdir(parents=True, exist_ok=True)
     set_seed(config["seed"])
     started = time.time()
-    bf16 = bool(torch.cuda.is_bf16_supported())
-    compute_dtype = torch.bfloat16 if bf16 else torch.float16
+    dtype_name = "float32" if cpu_mode else ("bf16" if bf16 else "fp16")
     print(
-        f"MEI-QX training: one model only | {gpu_name} | {total_memory_gb:.1f} GB | "
-        f"{'bf16' if bf16 else 'fp16'} compute | {free_memory_gb:.1f} GiB free"
+        f"MEI-QX training: one model only | {accelerator_name} | "
+        f"{dtype_name} compute"
+        + (f" | {free_memory_gb:.1f} GiB GPU memory free" if not cpu_mode else "")
     )
     print(
         f"Dataset: {prepared['dataset_manifest']['train_examples']} train / "
@@ -297,29 +318,43 @@ def run_qlora_training(prepared):
             tokenizer.pad_token = tokenizer.eos_token
         tokenizer.padding_side = "right"
 
-        quantization = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_use_double_quant=True,
-            bnb_4bit_compute_dtype=compute_dtype,
-        )
-        model = AutoModelForCausalLM.from_pretrained(
-            config["base_model"],
-            quantization_config=quantization,
-            device_map={"": gpu_index},
-            dtype=compute_dtype,
-            trust_remote_code=False,
-        )
+        if cpu_mode:
+            model = AutoModelForCausalLM.from_pretrained(
+                config["base_model"],
+                device_map={"": "cpu"},
+                dtype=torch.float32,
+                low_cpu_mem_usage=True,
+                trust_remote_code=False,
+            )
+        else:
+            quantization = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_use_double_quant=True,
+                bnb_4bit_compute_dtype=compute_dtype,
+            )
+            model = AutoModelForCausalLM.from_pretrained(
+                config["base_model"],
+                quantization_config=quantization,
+                device_map={"": gpu_index},
+                dtype=compute_dtype,
+                trust_remote_code=False,
+            )
+
         model.config.use_cache = True
         eval_examples = prepared["validation_examples"][: config["max_eval_samples"]]
         baseline = _generation_evaluation(model, tokenizer, eval_examples, config, torch)
         _write_json(output_dir / "evaluation_before.json", baseline)
         print(f"Baseline held-out rubric pass rate: {baseline['rubric_pass_rate_percent']}%")
 
-        model = prepare_model_for_kbit_training(
-            model,
-            use_gradient_checkpointing=config["gradient_checkpointing"],
-        )
+        if not cpu_mode:
+            model = prepare_model_for_kbit_training(
+                model,
+                use_gradient_checkpointing=config["gradient_checkpointing"],
+            )
+        elif config["gradient_checkpointing"] and hasattr(model, "enable_input_require_grads"):
+            model.enable_input_require_grads()
+
         adapter_config = LoraConfig(
             r=config["lora_r"],
             lora_alpha=config["lora_alpha"],
@@ -339,7 +374,7 @@ def run_qlora_training(prepared):
             eval_examples, tokenizer, config["max_seq_length"]
         )
         args = _make_training_arguments(
-            TrainingArguments, config, output_dir, bf16
+            TrainingArguments, config, output_dir, bf16, cpu_mode=cpu_mode
         )
         trainer_kwargs = {
             "model": model,
@@ -368,13 +403,14 @@ def run_qlora_training(prepared):
             "status": "training_completed",
             "task_role": config["role"],
             "base_model": config["base_model"],
-            "method": "4-bit QLoRA",
+            "method": "CPU LoRA (float32)" if cpu_mode else "4-bit QLoRA",
             "dataset": prepared["dataset_manifest"],
             "hardware": {
-                "gpu": gpu_name,
-                "total_memory_gb": round(total_memory_gb, 2),
-                "free_memory_before_load_gb": round(free_memory_gb, 2),
-                "compute_dtype": "bf16" if bf16 else "fp16",
+                "device": "cpu" if cpu_mode else accelerator_name,
+                "gpu_total_memory_gb": round(total_memory_gb, 2) if total_memory_gb is not None else None,
+                "gpu_free_memory_before_load_gb": round(free_memory_gb, 2) if free_memory_gb is not None else None,
+                "compute_dtype": dtype_name,
+                "cpu_threads": config["cpu_num_threads"] if cpu_mode else None,
                 "python": platform.python_version(),
                 "torch": torch.__version__,
             },
@@ -397,7 +433,8 @@ def run_qlora_training(prepared):
             "duration_seconds": round(time.time() - started, 2),
             "limitations": [
                 "A held-out exact-match/rubric score is only as useful as its evaluation examples and checks.",
-                "Small datasets can overfit; inspect results and use a larger independent test set before accepting the adapter.",
+                "The ten-example starter dataset is only a smoke test; it is not enough to establish coding quality.",
+                "CPU LoRA is slower than GPU QLoRA and uses full-precision base weights.",
                 "The base model weights are not modified; the output is a LoRA adapter.",
             ],
         }
@@ -405,6 +442,7 @@ def run_qlora_training(prepared):
         _write_json(output_dir / "training_config_used.json", config)
         print(json.dumps({
             "status": report["status"],
+            "method": report["method"],
             "adapter_path": report["adapter_path"],
             "before_rubric_pass_rate": baseline["rubric_pass_rate_percent"],
             "after_rubric_pass_rate": after["rubric_pass_rate_percent"],
