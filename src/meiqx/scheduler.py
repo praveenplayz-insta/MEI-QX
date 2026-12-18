@@ -4,6 +4,7 @@ import json
 import math
 import os
 import signal
+import shutil
 import subprocess
 import time
 import uuid
@@ -15,6 +16,37 @@ from .locking import scheduler_lock
 from .memory import available_memory_mb, require_memory
 from .state import TaskStore
 from .telemetry import RuntimeSampler
+
+
+def _executable_available(value):
+    if not isinstance(value, str) or not value:
+        return False
+    expanded = os.path.expanduser(value)
+    if os.path.isabs(expanded) or os.sep in expanded:
+        path = Path(expanded)
+        return path.is_file() and (os.name == "nt" or os.access(path, os.X_OK))
+    return shutil.which(expanded) is not None
+
+
+def _profile_runtime_issue(spec):
+    """Return why a configured worker cannot currently be launched, if any."""
+    command = spec.get("command")
+    if (
+        not isinstance(command, list)
+        or not command
+        or not all(isinstance(item, str) for item in command)
+        or not _executable_available(command[0])
+    ):
+        return "worker command or executable is unavailable"
+
+    if spec.get("backend") == "llama.cpp":
+        server = spec.get("llama_server", "llama-server")
+        if not _executable_available(server):
+            return "llama-server executable is unavailable"
+        model_path = spec.get("model_path")
+        if not isinstance(model_path, str) or not Path(model_path).expanduser().is_file():
+            return "GGUF model file is unavailable"
+    return None
 
 
 def _stop_worker(process):
@@ -192,16 +224,27 @@ class Scheduler:
             fallback_min_free_mb=self.min_free_mb,
             include_ineligible=True,
         )
-        eligible = [item for item in report["models"] if item["eligible"]]
+        eligible = []
+        runtime_blocked = []
+        for item in report["models"]:
+            if not item["eligible"]:
+                continue
+            issue = _profile_runtime_issue(self.models[item["model"]])
+            if issue is not None:
+                runtime_blocked.append(f'{item["model"]}: {issue}')
+                continue
+            eligible.append(item)
+
         if not eligible:
             reasons = []
             for item in report["models"]:
                 if item.get("role_match") or item.get("status") == "memory_unknown":
                     reason = "; ".join(item.get("reasons", []))
                     reasons.append(f'{item["model"]} ({item["status"]}): {reason}')
+            reasons.extend(runtime_blocked)
             detail = " | ".join(reasons[:5]) or "no configured model declares this role"
             raise MemoryError(
-                f"No verified memory-eligible model for role {role!r}: {detail}"
+                f"No verified runnable model for role {role!r}: {detail}"
             )
 
         selected = eligible[0]
