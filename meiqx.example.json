@@ -3,6 +3,7 @@
   "lock_file": "data/scheduler.lock",
   "min_free_mb": 900,
   "timeout_seconds": 600,
+  "memory_sample_interval_seconds": 0.5,
   "models": {
     "demo": {
       "command": ["python", "examples/echo_worker.py"],
