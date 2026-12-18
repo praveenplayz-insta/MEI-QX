@@ -1,4 +1,7 @@
 name: MEI-QX llama.cpp CPU smoke test
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   workflow_dispatch:
   push:
@@ -6,6 +9,21 @@ on:
     paths:
       - '.github/workflows/llama-smoke.yml'
       - 'scripts/ci_llama_smoke.py'
+      - 'scripts/ci_orchestrator_smoke.py'
+      - 'src/meiqx/orchestrator.py'
+      - 'src/meiqx/state.py'
+      - 'src/meiqx/scheduler.py'
+      - 'src/meiqx/locking.py'
+      - 'src/meiqx/context.py'
+      - 'src/meiqx/memory.py'
+      - 'src/meiqx/workers/**'
+  pull_request:
+    paths:
+      - '.github/workflows/llama-smoke.yml'
+      - 'scripts/ci_llama_smoke.py'
+      - 'scripts/ci_orchestrator_smoke.py'
+      - 'src/meiqx/orchestrator.py'
+      - 'src/meiqx/state.py'
       - 'src/meiqx/scheduler.py'
       - 'src/meiqx/locking.py'
       - 'src/meiqx/context.py'
@@ -25,7 +43,7 @@ jobs:
       - name: Build llama.cpp CPU server
         run: |
           git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
-          cmake -S /tmp/llama.cpp -B /tmp/llama.cpp/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF -DLLAMA_CURL=OFF
+          cmake -S /tmp/llama.cpp -B /tmp/llama.cpp/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF
           cmake --build /tmp/llama.cpp/build --config Release --target llama-server -j2
       - name: Download small test model
         run: |
@@ -38,3 +56,9 @@ jobs:
           MEIQX_LLAMA_SERVER: /tmp/llama.cpp/build/bin/llama-server
         run: |
           /usr/bin/time -v python scripts/ci_llama_smoke.py
+      - name: Run real model through sequential coordinator pipeline
+        env:
+          MEIQX_GGUF_PATH: /tmp/meiqx-model/tinyllama.gguf
+          MEIQX_LLAMA_SERVER: /tmp/llama.cpp/build/bin/llama-server
+        run: |
+          /usr/bin/time -v python scripts/ci_orchestrator_smoke.py

@@ -151,12 +151,14 @@ class Orchestrator:
     def run_workflow(self, workflow_name, payload, run_id=None):
         stages = self._validate_workflow(workflow_name)
         run_id = run_id or str(uuid.uuid4())
+        created = False
         try:
             with scheduler_lock(
                 self.scheduler.lock_path,
                 timeout=self.scheduler.lock_timeout_seconds,
             ):
                 self.store.create_pipeline(run_id, workflow_name, payload)
+                created = True
                 result = self._run_validated_stages(
                     run_id, workflow_name, stages, payload
                 )
@@ -168,8 +170,7 @@ class Orchestrator:
                     "result": result,
                 }
         except Exception as exc:
-            detail = self.store.pipeline_detail(run_id)
-            if detail is not None:
+            if created:
                 self.store.finish_pipeline(
                     run_id, "failed", error=f"{type(exc).__name__}: {exc}"
                 )
@@ -206,14 +207,23 @@ class Orchestrator:
         )
         if not isinstance(system_prompt, str) or not system_prompt:
             raise ValueError("coordinator.system_prompt must be a non-empty string")
+        router_max_tokens = coordinator.get("max_tokens", 256)
+        if (
+            not isinstance(router_max_tokens, int)
+            or isinstance(router_max_tokens, bool)
+            or router_max_tokens <= 0
+        ):
+            raise ValueError("coordinator.max_tokens must be a positive integer")
 
         run_id = run_id or str(uuid.uuid4())
+        created = False
         try:
             with scheduler_lock(
                 self.scheduler.lock_path,
                 timeout=self.scheduler.lock_timeout_seconds,
             ):
                 self.store.create_pipeline(run_id, "__coordinator__", payload)
+                created = True
                 routing_input = {
                     "messages": [
                         {"role": "system", "content": system_prompt},
@@ -225,13 +235,13 @@ class Orchestrator:
                                     "allowed_workflows": [
                                         {
                                             "name": name,
-                                            "description": self.workflows[name].get(
-                                                "description", ""
+                                            "description": (
+                                                self.workflows[name].get("description", "")
+                                                if isinstance(self.workflows[name], dict)
+                                                else ""
                                             ),
                                         }
                                         for name in allowed
-                                        if isinstance(self.workflows[name], dict)
-                                        else {"name": name, "description": ""}
                                     ],
                                     "response_schema": {
                                         "workflow": "one exact allowed workflow name",
@@ -243,7 +253,7 @@ class Orchestrator:
                         },
                     ],
                     "temperature": 0.0,
-                    "max_tokens": int(coordinator.get("max_tokens", 256)),
+                    "max_tokens": router_max_tokens,
                 }
                 route_result = self._execute_step(
                     run_id,
@@ -268,13 +278,23 @@ class Orchestrator:
                     ) from exc
                 if not isinstance(route, dict):
                     raise ValueError("Coordinator output must be a JSON object")
-                selected = route.get("workflow")
-                routed_task = route.get("task", payload)
+                if set(route) != {"workflow", "task"}:
+                    raise ValueError(
+                        "Coordinator JSON must contain exactly workflow and task fields"
+                    )
+                selected = route["workflow"]
+                routed_task = route["task"]
+                if not isinstance(selected, str) or not selected:
+                    raise ValueError("Coordinator workflow must be a non-empty string")
+                if not isinstance(routed_task, str) or not routed_task.strip():
+                    raise ValueError("Coordinator task must be a non-empty string")
                 if selected not in allowed:
                     raise ValueError(
                         f"Coordinator selected disallowed workflow: {selected}"
                     )
-                if not isinstance(routed_task, (str, dict, list, int, float, bool)) and routed_task is not None:
+                if not isinstance(
+                    routed_task, (str, dict, list, int, float, bool)
+                ) and routed_task is not None:
                     raise ValueError("Coordinator task must be JSON-serializable")
                 # Reject NaN/Infinity and other non-JSON values before persistence.
                 json.dumps(routed_task, allow_nan=False)
@@ -293,8 +313,7 @@ class Orchestrator:
                 self.store.finish_pipeline(run_id, "completed", result=final)
                 return final
         except Exception as exc:
-            detail = self.store.pipeline_detail(run_id)
-            if detail is not None:
+            if created:
                 self.store.finish_pipeline(
                     run_id, "failed", error=f"{type(exc).__name__}: {exc}"
                 )

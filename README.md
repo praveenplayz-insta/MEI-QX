@@ -13,6 +13,7 @@ A local-first AI orchestration foundation for resource-constrained devices. Its 
 - Per-model context limits and configurable KV-cache memory estimates.
 - Worker timeout, process-group cleanup, and strict JSON output validation.
 - llama.cpp backend that starts one local `llama-server`, performs chat completion, and shuts it down before returning.
+- Configured workflow orchestrator with an allow-listed LLM coordinator, ordered specialist stages, output hand-off, and persistent per-stage traces.
 - Automated unit tests and a GitHub Actions end-to-end test that builds llama.cpp, downloads TinyLlama 1.1B Q4_K_M, and runs a real inference through the MEI-QX scheduler.
 
 ## Sequential execution guarantee
@@ -80,6 +81,35 @@ Inspect queue counts and recent task results:
 meiqx --config meiqx.json status
 ```
 
+## Coordinator and sequential specialist workflows
+
+MEI-QX supports explicit multi-stage workflows. Every workflow contains an ordered list of specialist model IDs. The orchestrator holds the same OS-level scheduler lock for the entire run, starts one worker for a stage, waits for it to exit, passes its output to the next stage, and only then starts the next worker. It does not run specialists in parallel.
+
+A configured coordinator model can choose a workflow, but it can select only names in `coordinator.allowed_workflows`. Its response must be strict JSON with `workflow` and `task` fields. If the response is invalid or selects a disallowed workflow, the pipeline fails safely without starting specialist stages. The coordinator is a model-based workflow router, not an unrestricted tool-using agent.
+
+Copy `meiqx.coordinator.example.json` and edit the seven GGUF paths and memory estimates for your actual router and specialist models. The values in that file are illustrative placeholders; they are not measured phone recommendations.
+
+Run a fixed workflow:
+
+```bash
+meiqx --config meiqx.coordinator.json workflow --name coding-review --input '"Build a Python calculator"'
+```
+
+Let the coordinator select an allow-listed workflow:
+
+```bash
+meiqx --config meiqx.coordinator.json coordinate --input '"Build a Python calculator"'
+```
+
+Inspect recent runs or one full stage trace:
+
+```bash
+meiqx --config meiqx.coordinator.json pipeline-status
+meiqx --config meiqx.coordinator.json pipeline-status --run-id RUN_ID
+```
+
+Pipeline state and every stage's input, output, status, and error are stored in SQLite. A stage output is size-limited to avoid unbounded growth. The workflow currently uses load-per-stage/unload-before-next semantics; this saves RAM at the cost of load latency. Automatic recovery/resumption of an interrupted multi-stage run is not enabled yet; interrupted runs remain visible for diagnosis rather than being silently restarted.
+
 ## Quick start
 
 1. Install: `python -m pip install -e .`
@@ -92,8 +122,8 @@ The example worker echoes input; it is not an AI model. Model commands in config
 
 ## Not yet implemented
 
-- Intelligent coordinator/router that selects specialist profiles from a user request.
-- Curated coding, reasoning, research, math, and design specialist profiles.
+- Automatic recovery/resumption of interrupted multi-stage workflows.
+- A curated library of ready-to-use coding, reasoning, research, math, and design specialist profiles.
 - Runtime memory/RSS monitoring and automatic context reduction/retry.
 - Persistent single-model sessions (with unload-before-load switching between specialists).
 - Model download/cache manager, evaluation harness, and LoRA/QLoRA training pipeline.
