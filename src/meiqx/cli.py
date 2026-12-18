@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from .benchmark import load_suite, run_benchmark
 from .diagnostics import doctor, model_profiles
 from .orchestrator import Orchestrator, PipelineExecutionError
 from .scheduler import Scheduler
@@ -64,6 +65,17 @@ def main():
     context_plan.add_argument("--model", required=True)
     context_plan.add_argument("--context-tokens", type=int)
 
+    benchmark = subparsers.add_parser(
+        "benchmark", help="benchmark one or more specialist models sequentially"
+    )
+    benchmark.add_argument(
+        "--model", action="append", required=True,
+        help="configured model ID; repeat to compare models in the supplied order",
+    )
+    benchmark.add_argument("--suite", help="JSON benchmark suite (defaults to quick smoke suite)")
+    benchmark.add_argument("--iterations", type=int, default=1)
+    benchmark.add_argument("--output", help="JSON report path")
+
     subparsers.add_parser("doctor", help="check model files, executables, context, and RAM")
     subparsers.add_parser("models", help="list configured model profiles")
     subparsers.add_parser("workflows", help="list configured sequential workflows")
@@ -112,7 +124,38 @@ def main():
 
     scheduler = Scheduler(config)
     try:
-        if args.action == "submit":
+        if args.action == "benchmark":
+            loaded = load_suite(args.suite)
+            suite = {
+                "name": loaded["name"],
+                "version": loaded["version"],
+                "description": loaded["description"],
+                "cases": [
+                    {
+                        "id": case["id"],
+                        "category": case["category"],
+                        "input": case["input"],
+                        "context_tokens": case["context_tokens"],
+                        "checks": case["checks"],
+                        "weight": case["weight"],
+                    }
+                    for case in loaded["cases"]
+                ],
+            }
+            report = run_benchmark(
+                scheduler,
+                args.model,
+                suite=suite,
+                iterations=args.iterations,
+                report_path=args.output,
+            )
+            print(json.dumps({
+                "run_id": report["run_id"],
+                "suite": report["suite"],
+                "models": report["models"],
+                "report_path": report["report_path"],
+            }, indent=2))
+        elif args.action == "submit":
             print(
                 scheduler.submit(
                     args.model, json.loads(args.input), args.id, args.context_tokens
