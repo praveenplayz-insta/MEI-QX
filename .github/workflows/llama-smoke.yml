@@ -9,6 +9,7 @@ on:
       - 'src/meiqx/scheduler.py'
       - 'src/meiqx/locking.py'
       - 'src/meiqx/context.py'
+      - 'src/meiqx/memory.py'
       - 'src/meiqx/workers/**'
 jobs:
   llama-cpu-smoke:
