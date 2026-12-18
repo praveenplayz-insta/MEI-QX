@@ -162,7 +162,11 @@ def main():
                 if isinstance(definition, dict)
                 else "",
                 "stages": [
-                    {"name": stage.get("name"), "model": stage.get("model")}
+                    {
+                        "name": stage.get("name"),
+                        "model": stage.get("model"),
+                        "model_role": stage.get("model_role"),
+                    }
                     for stage in definition.get("stages", [])
                     if isinstance(stage, dict)
                 ] if isinstance(definition, dict) else [],
