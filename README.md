@@ -319,3 +319,24 @@ Output JSON:
 ```
 
 Workers must write diagnostics to stderr, not stdout. Stdout must contain exactly one JSON response.
+
+
+## Specialist fine-tuning (optional)
+
+MEI-QX now includes an optional one-model-at-a-time 4-bit QLoRA training path for specialist adapters. The normal runtime remains lightweight; install the training extra only in a CUDA training environment.
+
+Start with the training guide at [training/README.md](training/README.md), validate the example coding dataset without loading a model, and inspect the plan:
+
+~~~bash
+pip install -e ".[training]"
+meiqx-train validate --config training/configs/coding-t4.example.json
+meiqx-train run --config training/configs/coding-t4.example.json --dry-run
+~~~
+
+The actual CUDA training command is intentionally separate:
+
+~~~bash
+meiqx-train run --config training/configs/coding-t4.example.json
+~~~
+
+The [Kaggle QLoRA notebook](notebooks/MEI-QX_Coding_QLoRA_Kaggle.ipynb) is the starter workflow for a T4 GPU. The committed ten-example dataset is only a pipeline smoke-test sample; replace it with a larger, licensed coding dataset before evaluating a real specialist. Training saves a LoRA adapter and before/after held-out metrics; it does not modify the base weights or upload anything to a model hub. See the training guide for limitations and deployment notes.

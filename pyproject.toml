@@ -10,8 +10,19 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 
+[project.optional-dependencies]
+training = [
+    "torch>=2.2",
+    "transformers>=4.45,<5",
+    "peft>=0.13,<1",
+    "bitsandbytes>=0.43.3",
+    "accelerate>=1.0",
+    "safetensors>=0.4",
+]
+
 [project.scripts]
 meiqx = "meiqx.cli:main"
+meiqx-train = "meiqx.train_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
