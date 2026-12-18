@@ -247,7 +247,7 @@
       "stages": [
         {
           "name": "coding-specialist",
-          "model": "coder",
+          "model_role": "coding",
           "context_tokens": 2048,
           "temperature": 0.2,
           "max_tokens": 1200,
@@ -255,7 +255,7 @@
         },
         {
           "name": "code-review-specialist",
-          "model": "reviewer",
+          "model_role": "code-review",
           "context_tokens": 2048,
           "temperature": 0.1,
           "max_tokens": 800,
