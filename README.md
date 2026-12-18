@@ -63,6 +63,23 @@ GitHub Actions currently verifies the following on an Ubuntu CPU runner:
 
 This confirms the Linux CPU integration path, not Android/Termux compatibility or the phone's actual memory headroom.
 
+## Device diagnostics and queue monitoring
+
+Run a read-only preflight before loading any model:
+
+```bash
+meiqx --config meiqx.json doctor
+meiqx --config meiqx.json models
+```
+
+`doctor` checks the configured worker executable, llama-server binary, GGUF path, context configuration, and estimated memory fit. It does not download or start models. Its memory result uses host MemAvailable and Linux cgroup limits when available.
+
+Inspect queue counts and recent task results:
+
+```bash
+meiqx --config meiqx.json status
+```
+
 ## Quick start
 
 1. Install: `python -m pip install -e .`
