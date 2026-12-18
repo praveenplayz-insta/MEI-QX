@@ -143,20 +143,21 @@ The example worker echoes input; it is not an AI model. Model commands in config
 ## Not yet implemented
 
 - Automatic recovery/resumption of interrupted multi-stage workflows.
-- A curated library of ready-to-use coding, reasoning, research, math, and design specialist profiles.
+- Benchmark-calibrated specialist model recommendations and quality evaluation.
 - Automatic context reduction/retry based on measured peak memory.
-- Persistent single-model sessions (with unload-before-load switching between specialists).
-- Model download/cache manager, evaluation harness, and LoRA/QLoRA training pipeline.
+- Persistent single-model server residency for faster switching (current workers load and unload per stage).
+- Model download/cache manager and LoRA/QLoRA training pipeline.
 - Verified Android/Termux deployment and on-device benchmarks.
 
 ## Roadmap
 
-1. Sequential scheduler and real llama.cpp inference — implemented and CI-tested.
-2. Runtime memory telemetry, model lifecycle management, and safer switching.
-3. Specialist profiles and task routing.
-4. Coordinator and tool-permission layer.
-5. Evaluation, dataset curation, and adapter fine-tuning where suitable compute exists.
-6. Android/Termux + external SSD deployment and real-device testing.
+1. Sequential scheduler, llama.cpp CPU inference, and strict one-worker execution — implemented and real-model CI-tested.
+2. Allow-listed coordinator and sequential coding, research, math, and design workflows — implemented and real two-stage CI-tested.
+3. Runtime process-tree memory telemetry and SQLite metrics history — implemented; real-model telemetry assertion is in CI.
+4. Adaptive context sizing, measured-memory retry policies, and persistent model lifecycle management.
+5. Specialist benchmarking, model registry, and quality evaluation.
+6. Dataset curation and adapter fine-tuning where suitable compute exists.
+7. Android/Termux + external SSD deployment and real-device testing.
 
 ## Worker protocol
 
