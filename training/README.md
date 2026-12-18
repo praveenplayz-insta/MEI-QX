@@ -2,6 +2,22 @@
 
 MEI-QX provides an optional one-model-at-a-time 4-bit NF4 QLoRA training path and a CPU-based LoRA adapter export path for llama.cpp. The normal runtime remains lightweight; install the ML extra only in a suitable training/export environment.
 
+## Prepare a larger coding dataset
+
+The optional dataset importer uses Nan-Do's instructional Python dataset from Hugging Face. Its dataset card declares Apache-2.0 and lists 418,545 rows. The source mixes code-generation and code-explanation tasks; the importer keeps code-related prompt/response pairs, filters obvious unsafe topics and likely secret assignments, removes duplicate prompts, and caps the number of examples. It does not execute source code or certify semantic correctness.
+
+The importer resolves the requested Hub revision to a full commit SHA, checks that the card still declares Apache-2.0, and writes a provenance sidecar containing the exact revision, row counts, filter counts, and output SHA-256. A streaming limit prevents downloading the whole corpus into RAM. The default cap is 20,000 examples and the scan limit is 500,000 rows.
+
+After installing the training extra, run:
+
+~~~bash
+meiqx-dataset prepare-python --output artifacts/datasets/coding-python-20k.jsonl --max-examples 20000 --max-scan 500000 --revision main --seed 42
+~~~
+
+Use the generated JSONL as the dataset_path in the coding training config. The importer writes a matching manifest file ending in .manifest.json. Review random samples before training: filters are heuristic and cannot detect every low-quality answer, incorrect solution, or harmful topic. The source dataset card describes it as both code generation and code explanation, so expect a mixture. The dataset card declares Apache-2.0, but review the original upstream source-code licenses and preserve attribution before redistributing derived data or adapters.
+
+A smaller starter sample remains in the repository for dependency-free pipeline smoke tests. Do not treat that ten-row file as training data.
+
 ## Train one specialist
 
 On a CUDA-enabled Linux environment such as a Kaggle GPU notebook with Python 3.11 or newer:

@@ -353,3 +353,14 @@ meiqx-export run --config training/configs/coding-export.example.json
 ~~~
 
 The generated meiqx-model-profile.json matches the current llama.cpp worker schema and can be copied into the models section of your runtime config. The profile's overhead remains an estimate until measured. A Q4_K_M file is only a candidate for a 6 GB phone, not a fit guarantee; check available RAM, context requirements, and measured RSS on the actual Android device.
+
+
+### Prepare a larger Python coding dataset
+
+The optional importer streams a public Python instruction dataset, checks its Apache-2.0 dataset-card declaration, resolves and records an immutable revision SHA, filters and deduplicates examples, and writes a JSONL file plus a provenance manifest. The source has 418,545 rows and mixes code generation with code explanation, so review samples and evaluate the resulting specialist rather than assuming every row is high quality.
+
+~~~bash
+meiqx-dataset prepare-python --output artifacts/datasets/coding-python-20k.jsonl --max-examples 20000 --max-scan 500000 --revision main --seed 42
+~~~
+
+Point training/configs/coding-t4.example.json at the generated JSONL before running the trainer. Full curation, license notes, filter limitations, and reproducibility details are in training/README.md.
