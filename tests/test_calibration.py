@@ -155,6 +155,23 @@ class CalibrationTests(unittest.TestCase):
         )
         self.assertEqual(comparison["status"], "incomplete_calibration")
 
+
+    def test_gpu_benchmarks_need_an_explicit_hardware_profile(self):
+        gpu_model = {
+            **self.models["coder-a"],
+            "backend": "llama.cpp",
+            "gpu_layers": 20,
+        }
+        self.assertIsNone(benchmark_compatibility(
+            gpu_model, self.suite, self.environment, 1024
+        ))
+        gpu_environment = benchmark_environment("test-gpu-device")
+        compatibility = benchmark_compatibility(
+            gpu_model, self.suite, gpu_environment["fingerprint"], 1024,
+            hardware_profile="test-gpu-device",
+        )
+        self.assertIsNotNone(compatibility)
+
     def test_no_candidates_produces_no_recommendation(self):
         comparison = calibrate_candidates(
             [], self.models, [], self.environment,
