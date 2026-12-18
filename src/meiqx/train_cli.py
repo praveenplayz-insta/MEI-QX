@@ -10,7 +10,7 @@ from .training import dry_run_report, prepare_training_run
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="meiqx-train",
-        description="Validate datasets and fine-tune one specialist model at a time with 4-bit QLoRA.",
+        description="Validate datasets and fine-tune one CUDA model (one specialist at a time) with 4-bit QLoRA.",
     )
     subparsers = parser.add_subparsers(dest="action", required=True)
 

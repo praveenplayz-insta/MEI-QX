@@ -291,7 +291,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 - Large domain-specific evaluation suites and stronger statistical confidence estimates for specialist quality comparisons.
 - Automatic retry after confirmed recoverable memory failures (not Android low-memory kills).
 - Persistent single-model server residency for faster switching (current workers load and unload per stage).
-- Model download/cache manager and LoRA/QLoRA training pipeline.
+- Model download/cache management, adapter-to-GGUF conversion, and deployment packaging for trained LoRA adapters.
 - Verified Android/Termux deployment and on-device benchmarks.
 
 ## Roadmap
@@ -301,7 +301,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 3. Runtime process-tree memory telemetry and SQLite metrics history — implemented; real-model telemetry assertion is in CI.
 4. Opt-in measured-memory context downshifting — implemented; safe recoverable-failure retry and persistent model lifecycle are still pending.
 5. Sequential specialist benchmark runner, SQLite calibration history, role/context/RAM eligibility, and strict comparable benchmark-based routing — implemented; larger domain-specific suites and stronger statistical confidence estimates remain pending.
-6. Dataset curation and adapter fine-tuning where suitable compute exists.
+6. Optional QLoRA training pipeline implemented; curate a larger licensed dataset and run the first actual specialist fine-tuning job on a CUDA GPU.
 7. Android/Termux + external SSD deployment and real-device testing.
 
 ## Worker protocol
