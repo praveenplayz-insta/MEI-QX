@@ -20,6 +20,7 @@ class TaskStore:
                 status TEXT NOT NULL,
                 result TEXT,
                 error TEXT,
+                metrics TEXT,
                 created REAL NOT NULL,
                 updated REAL NOT NULL
             )
@@ -51,6 +52,7 @@ class TaskStore:
                 input_payload TEXT NOT NULL,
                 result TEXT,
                 error TEXT,
+                metrics TEXT,
                 created REAL NOT NULL,
                 updated REAL NOT NULL,
                 FOREIGN KEY(run_id) REFERENCES pipeline_runs(id)
@@ -61,14 +63,31 @@ class TaskStore:
             "CREATE INDEX IF NOT EXISTS idx_pipeline_steps_run "
             "ON pipeline_steps(run_id, step_index)"
         )
+        self._ensure_column("tasks", "metrics")
+        self._ensure_column("pipeline_steps", "metrics")
         self.db.commit()
+
+    def _ensure_column(self, table, column):
+        columns = {
+            row[1] for row in self.db.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column not in columns:
+            self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+
+    @staticmethod
+    def _dump(value):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+    @staticmethod
+    def _load(value):
+        return json.loads(value) if value is not None else None
 
     def enqueue(self, task_id, model, payload):
         now = time.time()
         self.db.execute(
             "INSERT INTO tasks(id,model,payload,status,created,updated) "
             "VALUES(?,?,?,'queued',?,?)",
-            (task_id, model, json.dumps(payload), now, now),
+            (task_id, model, self._dump(payload), now, now),
         )
         self.db.commit()
 
@@ -79,15 +98,16 @@ class TaskStore:
         ).fetchone()
         if not row:
             return None
-        return {"id": row[0], "model": row[1], "payload": json.loads(row[2])}
+        return {"id": row[0], "model": row[1], "payload": self._load(row[2])}
 
-    def set_status(self, task_id, status, result=None, error=None):
+    def set_status(self, task_id, status, result=None, error=None, metrics=None):
         self.db.execute(
-            "UPDATE tasks SET status=?,result=?,error=?,updated=? WHERE id=?",
+            "UPDATE tasks SET status=?,result=?,error=?,metrics=?,updated=? WHERE id=?",
             (
                 status,
-                json.dumps(result) if result is not None else None,
+                self._dump(result) if result is not None else None,
                 error,
+                self._dump(metrics) if metrics is not None else None,
                 time.time(),
                 task_id,
             ),
@@ -110,7 +130,7 @@ class TaskStore:
         ).fetchall():
             counts[status] = count
         rows = self.db.execute(
-            "SELECT id, model, status, created, updated, error "
+            "SELECT id, model, status, created, updated, error, metrics "
             "FROM tasks ORDER BY created DESC, rowid DESC LIMIT ?",
             (limit,),
         ).fetchall()
@@ -122,6 +142,7 @@ class TaskStore:
                 "created": row[3],
                 "updated": row[4],
                 "error": row[5],
+                "metrics": self._load(row[6]),
             }
             for row in rows
         ]
@@ -132,7 +153,7 @@ class TaskStore:
         self.db.execute(
             "INSERT INTO pipeline_runs(id,workflow,status,input_payload,created,updated) "
             "VALUES(?,?, 'running', ?, ?, ?)",
-            (run_id, workflow, json.dumps(input_payload), now, now),
+            (run_id, workflow, self._dump(input_payload), now, now),
         )
         self.db.commit()
 
@@ -157,22 +178,24 @@ class TaskStore:
                 step_index,
                 name,
                 model,
-                json.dumps(input_payload),
+                self._dump(input_payload),
                 now,
                 now,
             ),
         )
         self.db.commit()
 
-    def set_pipeline_step(self, step_id, status, result=None, error=None):
+    def set_pipeline_step(
+        self, step_id, status, result=None, error=None, metrics=None
+    ):
         self.db.execute(
-            "UPDATE pipeline_steps SET status=?,result=?,error=?,updated=? WHERE id=?",
+            "UPDATE pipeline_steps "
+            "SET status=?,result=?,error=?,metrics=?,updated=? WHERE id=?",
             (
                 status,
-                json.dumps(result, ensure_ascii=False)
-                if result is not None
-                else None,
+                self._dump(result) if result is not None else None,
                 error,
+                self._dump(metrics) if metrics is not None else None,
                 time.time(),
                 step_id,
             ),
@@ -184,7 +207,7 @@ class TaskStore:
             "UPDATE pipeline_runs SET status=?,result=?,error=?,updated=? WHERE id=?",
             (
                 status,
-                json.dumps(result, ensure_ascii=False) if result is not None else None,
+                self._dump(result) if result is not None else None,
                 error,
                 time.time(),
                 run_id,
@@ -201,16 +224,17 @@ class TaskStore:
         if row is None:
             return None
         steps = self.db.execute(
-            "SELECT id,step_index,name,model,status,input_payload,result,error,created,updated "
-            "FROM pipeline_steps WHERE run_id=? ORDER BY step_index",
+            "SELECT id,step_index,name,model,status,input_payload,result,error,"
+            "metrics,created,updated FROM pipeline_steps "
+            "WHERE run_id=? ORDER BY step_index",
             (run_id,),
         ).fetchall()
         return {
             "id": row[0],
             "workflow": row[1],
             "status": row[2],
-            "input": json.loads(row[3]),
-            "result": json.loads(row[4]) if row[4] is not None else None,
+            "input": self._load(row[3]),
+            "result": self._load(row[4]),
             "error": row[5],
             "created": row[6],
             "updated": row[7],
@@ -221,11 +245,12 @@ class TaskStore:
                     "name": item[2],
                     "model": item[3],
                     "status": item[4],
-                    "input": json.loads(item[5]),
-                    "result": json.loads(item[6]) if item[6] is not None else None,
+                    "input": self._load(item[5]),
+                    "result": self._load(item[6]),
                     "error": item[7],
-                    "created": item[8],
-                    "updated": item[9],
+                    "metrics": self._load(item[8]),
+                    "created": item[9],
+                    "updated": item[10],
                 }
                 for item in steps
             ],
