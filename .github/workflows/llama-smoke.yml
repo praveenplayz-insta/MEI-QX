@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/llama-smoke.yml'
       - 'scripts/ci_llama_smoke.py'
+      - 'scripts/ci_orchestrator_smoke.py'
+      - 'src/meiqx/orchestrator.py'
+      - 'src/meiqx/state.py'
       - 'src/meiqx/scheduler.py'
       - 'src/meiqx/locking.py'
       - 'src/meiqx/context.py'
@@ -38,3 +41,9 @@ jobs:
           MEIQX_LLAMA_SERVER: /tmp/llama.cpp/build/bin/llama-server
         run: |
           /usr/bin/time -v python scripts/ci_llama_smoke.py
+      - name: Run real model through sequential coordinator pipeline
+        env:
+          MEIQX_GGUF_PATH: /tmp/meiqx-model/tinyllama.gguf
+          MEIQX_LLAMA_SERVER: /tmp/llama.cpp/build/bin/llama-server
+        run: |
+          /usr/bin/time -v python scripts/ci_orchestrator_smoke.py
