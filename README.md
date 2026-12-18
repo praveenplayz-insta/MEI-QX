@@ -198,11 +198,25 @@ meiqx --config meiqx.json status
 
 ## Coordinator and sequential specialist workflows
 
-MEI-QX supports explicit multi-stage workflows. Every workflow contains an ordered list of specialist model IDs. The orchestrator holds the same OS-level scheduler lock for the entire run, starts one worker for a stage, waits for it to exit, passes its output to the next stage, and only then starts the next worker. It does not run specialists in parallel.
+MEI-QX supports explicit multi-stage workflows. Each stage can either pin a specific model with `model`, or request a specialist role with `model_role`. Role-based stages choose the lowest estimated-memory candidate that matches the role, supports the requested context, has complete configured memory estimates, and fits the **currently available RAM** at that stage. If MEI-QX cannot verify a candidate, the workflow fails closed instead of guessing.
+
+The orchestrator holds the same OS-level scheduler lock for the entire run, starts one worker for a stage, waits for it to exit, passes its output to the next stage, and only then starts the next worker. It does not run specialists in parallel. The selected model ID and selection evidence are saved in each pipeline step's model/metrics fields.
 
 A configured coordinator model can choose a workflow, but it can select only names in `coordinator.allowed_workflows`. Its response must be strict JSON with `workflow` and `task` fields. If the response is invalid or selects a disallowed workflow, the pipeline fails safely without starting specialist stages. The coordinator is a model-based workflow router, not an unrestricted tool-using agent.
 
 Copy `meiqx.coordinator.example.json` and edit the seven GGUF paths and memory estimates for your actual router and specialist models. The values in that file are illustrative placeholders; they are not measured phone recommendations.
+
+A stage can be pinned to a fixed model:
+```json
+{"name": "coder", "model": "coder"}
+```
+
+Or it can select a model from the current resource-eligible candidates by role:
+```json
+{"name": "coding-specialist", "model_role": "coding", "context_tokens": 2048}
+```
+
+A stage must define exactly one of `model` or `model_role`. Add the role to a model's `roles` array and provide calibrated `model_weights_mb`, `runtime_overhead_mb`, `kv_cache_mb_per_1k_tokens`, and reserve values. Unknown free RAM or incomplete estimates make a candidate unverified. The selection policy is lowest configured estimated memory among eligible candidates; it is not a model intelligence ranking. In a multi-stage run, selection happens again before each stage, after the previous worker has exited.
 
 Run a fixed workflow:
 
