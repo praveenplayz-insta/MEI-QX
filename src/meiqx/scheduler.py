@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from .adaptive import model_profile_fingerprint, plan_context_tokens
+from .catalog import recommend_models
 from .locking import scheduler_lock
 from .memory import available_memory_mb, require_memory
 from .state import TaskStore
@@ -175,6 +176,44 @@ class Scheduler:
             fallback_min_free_mb=self.min_free_mb,
             history=history,
         )
+
+    def select_model_for_role(self, role, context_tokens=None):
+        """Select the lowest-memory eligible model for a specialist role.
+
+        This is called between workflow stages while the orchestration lock is
+        held. It checks current free RAM and configured model estimates, and
+        fails closed when eligibility cannot be established.
+        """
+        report = recommend_models(
+            self.models,
+            role=role,
+            available_memory_mb=available_memory_mb(),
+            context_tokens=context_tokens,
+            fallback_min_free_mb=self.min_free_mb,
+            include_ineligible=True,
+        )
+        eligible = [item for item in report["models"] if item["eligible"]]
+        if not eligible:
+            reasons = []
+            for item in report["models"]:
+                if item.get("role_match") or item.get("status") == "memory_unknown":
+                    reason = "; ".join(item.get("reasons", []))
+                    reasons.append(f'{item["model"]} ({item["status"]}): {reason}')
+            detail = " | ".join(reasons[:5]) or "no configured model declares this role"
+            raise MemoryError(
+                f"No verified memory-eligible model for role {role!r}: {detail}"
+            )
+
+        selected = eligible[0]
+        return {
+            "model": selected["model"],
+            "role": role,
+            "context_tokens": selected["context_tokens"],
+            "estimated_required_mb": selected["estimated_required_mb"],
+            "available_memory_mb": selected["available_memory_mb"],
+            "selection_policy": "lowest_estimated_memory_among_eligible",
+            "reason": "role matched and configured memory estimate fits current available RAM",
+        }
 
     def _execute_worker(self, task, sampler, context_info=None):
         # Capture the pre-load memory baseline, including tasks rejected by
