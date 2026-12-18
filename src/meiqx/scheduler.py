@@ -217,9 +217,20 @@ class Scheduler:
         benchmark_aware=False,
         minimum_benchmark_samples=3,
         benchmark_history_limit=5,
+        available_memory_override=None,
     ):
         """Return runnable role candidates, optionally enriched with calibration."""
-        memory = available_memory_mb()
+        if available_memory_override is not None and (
+            not isinstance(available_memory_override, int)
+            or isinstance(available_memory_override, bool)
+            or available_memory_override < 0
+        ):
+            raise ValueError("available_memory_override must be a non-negative integer")
+        memory = (
+            available_memory_override
+            if available_memory_override is not None
+            else available_memory_mb()
+        )
         report = recommend_models(
             self.models,
             role=role,
@@ -245,7 +256,11 @@ class Scheduler:
 
         report["eligible_count"] = len(runnable_ids)
         report["runnable_count"] = len(runnable_ids)
-        report["memory_source"] = "host_and_cgroup_detection"
+        report["memory_source"] = (
+            "command_line_override"
+            if available_memory_override is not None
+            else "host_and_cgroup_detection"
+        )
 
         if benchmark_aware:
             environment = benchmark_environment()
