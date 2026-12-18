@@ -30,7 +30,19 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for command in ("workflow", "coordinate", "workflows", "pipeline-status", "benchmark", "catalog", "recommend"):
             self.assertIn(command, result.stdout)
-        self.assertIn("--benchmark-aware", result.stdout)
+
+        recommend_help = subprocess.run(
+            [sys.executable, "-m", "meiqx.cli", "recommend", "--help"],
+            cwd=ROOT,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(recommend_help.returncode, 0, recommend_help.stderr)
+        self.assertIn("--benchmark-aware", recommend_help.stdout)
+        self.assertIn("--minimum-benchmark-samples", recommend_help.stdout)
 
 
     def test_catalog_command_reads_example_profiles_without_loading_models(self):
