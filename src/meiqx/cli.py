@@ -2,14 +2,23 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .diagnostics import doctor, model_profiles
+from .orchestrator import Orchestrator, PipelineExecutionError
 from .scheduler import Scheduler
 
 
 def _load_config(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _parse_payload(value):
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        return value
 
 
 def main():
@@ -30,8 +39,28 @@ def main():
     run = subparsers.add_parser("run", help="execute queued tasks sequentially")
     run.add_argument("--max-tasks", type=int)
 
+    workflow = subparsers.add_parser(
+        "workflow", help="run a configured multi-specialist workflow sequentially"
+    )
+    workflow.add_argument("--name", required=True)
+    workflow.add_argument("--input", required=True)
+    workflow.add_argument("--run-id")
+
+    coordinate = subparsers.add_parser(
+        "coordinate", help="let the coordinator model choose an allowed workflow"
+    )
+    coordinate.add_argument("--input", required=True)
+    coordinate.add_argument("--run-id")
+
+    pipeline_status = subparsers.add_parser(
+        "pipeline-status", help="inspect a pipeline or list recent pipeline runs"
+    )
+    pipeline_status.add_argument("--run-id")
+    pipeline_status.add_argument("--limit", type=int, default=10)
+
     subparsers.add_parser("doctor", help="check model files, executables, context, and RAM")
     subparsers.add_parser("models", help="list configured model profiles")
+    subparsers.add_parser("workflows", help="list configured sequential workflows")
 
     status = subparsers.add_parser("status", help="show queue counts and recent tasks")
     status.add_argument("--limit", type=int, default=10)
@@ -44,6 +73,25 @@ def main():
         return
     if args.action == "models":
         print(json.dumps(model_profiles(config), indent=2))
+        return
+    if args.action == "workflows":
+        workflows = config.get("workflows", {})
+        if not isinstance(workflows, dict):
+            raise SystemExit("Configuration error: workflows must be an object")
+        print(json.dumps([
+            {
+                "name": name,
+                "description": definition.get("description", "")
+                if isinstance(definition, dict)
+                else "",
+                "stages": [
+                    {"name": stage.get("name"), "model": stage.get("model")}
+                    for stage in definition.get("stages", [])
+                    if isinstance(stage, dict)
+                ] if isinstance(definition, dict) else [],
+            }
+            for name, definition in sorted(workflows.items())
+        ], indent=2))
         return
 
     scheduler = Scheduler(config)
@@ -58,6 +106,39 @@ def main():
             print(json.dumps({"processed": scheduler.run(args.max_tasks)}))
         elif args.action == "status":
             print(json.dumps(scheduler.store.summary(args.limit), indent=2))
+        elif args.action == "pipeline-status":
+            if args.run_id:
+                detail = scheduler.store.pipeline_detail(args.run_id)
+                if detail is None:
+                    raise SystemExit(f"Unknown pipeline run: {args.run_id}")
+                print(json.dumps(detail, indent=2))
+            else:
+                print(json.dumps(scheduler.store.recent_pipelines(args.limit), indent=2))
+        elif args.action in ("workflow", "coordinate"):
+            orchestrator = Orchestrator(scheduler)
+            try:
+                if args.action == "workflow":
+                    result = orchestrator.run_workflow(
+                        args.name, _parse_payload(args.input), args.run_id
+                    )
+                else:
+                    result = orchestrator.coordinate(
+                        _parse_payload(args.input), args.run_id
+                    )
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            except PipelineExecutionError as exc:
+                print(
+                    json.dumps(
+                        {
+                            "status": "failed",
+                            "run_id": exc.run_id,
+                            "error": str(exc),
+                        },
+                        indent=2,
+                    ),
+                    file=sys.stderr,
+                )
+                raise SystemExit(2) from exc
     finally:
         scheduler.close()
 
