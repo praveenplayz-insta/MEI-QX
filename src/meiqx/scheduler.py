@@ -147,6 +147,9 @@ class Scheduler:
             )
 
     def _execute_worker(self, task, sampler):
+        # Capture the pre-load memory baseline, including tasks rejected by
+        # the memory preflight before a worker process is created.
+        sampler.sample()
         spec = self.models[task["model"]]
         command = spec.get("command")
         if (
