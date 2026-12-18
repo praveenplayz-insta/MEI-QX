@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -72,6 +73,57 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["eligible_count"], 1)
         self.assertEqual(report["models"][0]["model"], "coder")
         self.assertTrue(report["models"][0]["eligible"])
+
+
+    def test_benchmark_aware_recommend_command_reports_missing_calibration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = {
+                "database": str(root / "tasks.sqlite3"),
+                "lock_file": str(root / "scheduler.lock"),
+                "min_free_mb": 1,
+                "models": {
+                    "echo-coder": {
+                        "command": [sys.executable, str(ROOT / "examples" / "echo_worker.py")],
+                        "backend": "test-echo",
+                        "roles": ["coding"],
+                        "quantization": "Q4_K_M",
+                        "default_context_tokens": 512,
+                        "max_context_tokens": 1024,
+                        "model_weights_mb": 100,
+                        "runtime_overhead_mb": 50,
+                        "kv_cache_mb_per_1k_tokens": 16,
+                        "memory_reserve_mb": 32,
+                    }
+                },
+            }
+            config_path = root / "meiqx.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            result = subprocess.run(
+                [
+                    sys.executable, "-m", "meiqx.cli",
+                    "--config", str(config_path),
+                    "recommend", "--role", "coding",
+                    "--available-memory-mb", "4096",
+                    "--benchmark-aware", "--eligible-only",
+                ],
+                cwd=ROOT,
+                env=self._env(),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["memory_source"], "command_line_override")
+            self.assertEqual(report["eligible_count"], 1)
+            self.assertEqual(
+                report["benchmark_comparison"]["status"],
+                "incomplete_calibration",
+            )
+            self.assertEqual(report["models"][0]["benchmark_calibration"]["status"],
+                             "incomparable_or_unavailable")
 
     def test_workflows_command_reads_example_config(self):
         config = ROOT / "meiqx.coordinator.example.json"
