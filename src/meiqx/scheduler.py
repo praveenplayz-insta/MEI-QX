@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from .adaptive import model_profile_fingerprint, plan_context_tokens
+from .calibration import benchmark_environment, calibrate_candidates
 from .catalog import recommend_models
 from .locking import scheduler_lock
 from .memory import available_memory_mb, require_memory
@@ -209,53 +210,189 @@ class Scheduler:
             history=history,
         )
 
-    def select_model_for_role(self, role, context_tokens=None):
-        """Select the lowest-memory eligible model for a specialist role.
-
-        This is called between workflow stages while the orchestration lock is
-        held. It checks current free RAM and configured model estimates, and
-        fails closed when eligibility cannot be established.
-        """
+    def recommend_for_role(
+        self,
+        role,
+        context_tokens=None,
+        benchmark_aware=False,
+        minimum_benchmark_samples=3,
+        benchmark_history_limit=5,
+        available_memory_override=None,
+    ):
+        """Return runnable role candidates, optionally enriched with calibration."""
+        if available_memory_override is not None and (
+            not isinstance(available_memory_override, int)
+            or isinstance(available_memory_override, bool)
+            or available_memory_override < 0
+        ):
+            raise ValueError("available_memory_override must be a non-negative integer")
+        memory = (
+            available_memory_override
+            if available_memory_override is not None
+            else available_memory_mb()
+        )
         report = recommend_models(
             self.models,
             role=role,
-            available_memory_mb=available_memory_mb(),
+            available_memory_mb=memory,
             context_tokens=context_tokens,
             fallback_min_free_mb=self.min_free_mb,
             include_ineligible=True,
         )
-        eligible = []
-        runtime_blocked = []
+
+        runnable_ids = []
         for item in report["models"]:
+            item["runnable"] = False
             if not item["eligible"]:
                 continue
             issue = _profile_runtime_issue(self.models[item["model"]])
             if issue is not None:
-                runtime_blocked.append(f'{item["model"]}: {issue}')
+                item["eligible"] = False
+                item["status"] = "runtime_unavailable"
+                item["reasons"].append(issue)
                 continue
-            eligible.append(item)
+            item["runnable"] = True
+            runnable_ids.append(item["model"])
 
+        report["eligible_count"] = len(runnable_ids)
+        report["runnable_count"] = len(runnable_ids)
+        report["memory_source"] = (
+            "command_line_override"
+            if available_memory_override is not None
+            else "host_and_cgroup_detection"
+        )
+
+        if benchmark_aware:
+            hardware_profile = self.config.get("hardware_profile")
+            environment = benchmark_environment(hardware_profile)
+            history = self.store.benchmark_history(
+                models=runnable_ids,
+                limit=500,
+            )
+            comparison = calibrate_candidates(
+                report["models"],
+                self.models,
+                history,
+                environment["fingerprint"],
+                requested_context_tokens=context_tokens,
+                hardware_profile=hardware_profile,
+                minimum_scored_samples=minimum_benchmark_samples,
+                history_limit=benchmark_history_limit,
+            )
+            report["benchmark_comparison"] = comparison
+            if comparison.get("status") == "calibrated_comparison":
+                rank = {
+                    model_id: index
+                    for index, model_id in enumerate(comparison["ranking"])
+                }
+                report["models"].sort(key=lambda item: (
+                    0 if item.get("model") in rank else 1,
+                    rank.get(item.get("model"), 10_000),
+                    item.get("estimated_required_mb")
+                    if isinstance(item.get("estimated_required_mb"), int)
+                    else float("inf"),
+                    str(item.get("model", "")).casefold(),
+                ))
+            else:
+                report["benchmark_fallback"] = (
+                    "No complete, comparable calibration exists for every runnable "
+                    "candidate. Resource ordering is retained."
+                )
+        else:
+            report["benchmark_comparison"] = {
+                "status": "not_requested",
+                "reason": "Use benchmark_aware=True to include compatible benchmark history.",
+            }
+
+        return report
+
+    def select_model_for_role(
+        self,
+        role,
+        context_tokens=None,
+        selection_policy="resource",
+        minimum_benchmark_samples=3,
+        benchmark_history_limit=5,
+    ):
+        """Select one runnable specialist without weakening the memory gate.
+
+        Policies:
+        - resource: smallest configured memory estimate among runnable candidates.
+        - benchmark: require comparable, sufficiently sampled benchmark history.
+        - benchmark_or_resource: use compatible benchmark quality where complete,
+          otherwise explicitly fall back to the resource-only ordering.
+        """
+        allowed_policies = {"resource", "benchmark", "benchmark_or_resource"}
+        if selection_policy not in allowed_policies:
+            raise ValueError(
+                "selection_policy must be resource, benchmark, or benchmark_or_resource"
+            )
+
+        report = self.recommend_for_role(
+            role,
+            context_tokens,
+            benchmark_aware=selection_policy != "resource",
+            minimum_benchmark_samples=minimum_benchmark_samples,
+            benchmark_history_limit=benchmark_history_limit,
+        )
+        eligible = [
+            item for item in report["models"]
+            if item.get("eligible") and item.get("runnable")
+        ]
         if not eligible:
             reasons = []
             for item in report["models"]:
-                if item.get("role_match") or item.get("status") == "memory_unknown":
+                if item.get("role_match") or item.get("status") in {
+                    "memory_unknown", "runtime_unavailable"
+                }:
                     reason = "; ".join(item.get("reasons", []))
                     reasons.append(f'{item["model"]} ({item["status"]}): {reason}')
-            reasons.extend(runtime_blocked)
             detail = " | ".join(reasons[:5]) or "no configured model declares this role"
             raise MemoryError(
                 f"No verified runnable model for role {role!r}: {detail}"
             )
 
-        selected = eligible[0]
+        comparison = report.get("benchmark_comparison", {})
+        benchmark_used = (
+            selection_policy != "resource"
+            and comparison.get("status") == "calibrated_comparison"
+        )
+        if selection_policy == "benchmark" and not benchmark_used:
+            raise MemoryError(
+                "Benchmark selection requires comparable, sufficiently sampled results: "
+                + comparison.get("reason", "calibration unavailable")
+            )
+
+        selected_model = (
+            comparison["recommended_model"]
+            if benchmark_used
+            else eligible[0]["model"]
+        )
+        selected = next(item for item in eligible if item["model"] == selected_model)
         return {
             "model": selected["model"],
             "role": role,
             "context_tokens": selected["context_tokens"],
             "estimated_required_mb": selected["estimated_required_mb"],
             "available_memory_mb": selected["available_memory_mb"],
-            "selection_policy": "lowest_estimated_memory_among_eligible",
-            "reason": "role matched and configured memory estimate fits current available RAM",
+            "selection_policy": (
+                "benchmark_score_then_pass_rate_then_latency_then_memory"
+                if benchmark_used
+                else "lowest_estimated_memory_among_eligible"
+            ),
+            "benchmark_selection_requested": selection_policy,
+            "benchmark_used": benchmark_used,
+            "benchmark_calibration": selected.get("benchmark_calibration"),
+            "benchmark_comparison": comparison if selection_policy != "resource" else None,
+            "reason": (
+                "highest rubric score in the shared compatible benchmark group"
+                if benchmark_used
+                else (
+                    "benchmark evidence incomplete; explicitly fell back to resource ordering"
+                    if selection_policy == "benchmark_or_resource"
+                    else "role matched and configured memory estimate fits current available RAM"
+                )
+            ),
         }
 
     def _execute_worker(self, task, sampler, context_info=None):

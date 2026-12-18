@@ -12,6 +12,7 @@ A local-first AI orchestration foundation for resource-constrained devices. Its 
 - Available-memory preflight before launching a worker; Linux detection respects cgroup v1/v2 limits as well as host MemAvailable.
 - Per-model context limits, configurable KV-cache estimates, and opt-in memory-aware context downshifting.
 - Role-aware model catalog and read-only memory/context eligibility recommendations; no model is loaded to generate a shortlist.
+- Persisted benchmark calibration that compares only matching suites, device/runtime settings, quantization, model profiles, and context windows.
 - Worker timeout, process-group cleanup, strict JSON output validation, and runtime process-tree memory telemetry.
 - llama.cpp backend that starts one local `llama-server`, performs chat completion, and shuts it down before returning.
 - Configured workflow orchestrator with an allow-listed LLM coordinator, ordered specialist stages, output hand-off, and persistent per-stage traces.
@@ -131,6 +132,28 @@ To save a report at a chosen location:
 meiqx --config meiqx.coordinator.json benchmark --model coder --output reports/coder-baseline.json
 ```
 
+Each completed benchmark run is also saved in the configured SQLite database. MEI-QX stores the benchmark-suite hash, model-profile fingerprint, device/runtime fingerprint, explicit quantization, actual context, and per-model rubric/latency/memory summary. This lets later routing reuse results even when the JSON report file is moved or removed.
+
+### Benchmark-calibrated recommendations
+
+First run the **same suite** against every candidate model, using the same iteration count and execution settings:
+
+```bash
+meiqx --config meiqx.coordinator.json benchmark --model coder --model coder-small --suite benchmarks/quick-smoke.json --iterations 2
+```
+
+Then ask MEI-QX to rank coding candidates using only compatible history:
+
+```bash
+meiqx --config meiqx.coordinator.json recommend --role coding --benchmark-aware --minimum-benchmark-samples 3
+```
+
+A benchmark candidate is comparable only when all candidates share the exact suite hash, current device/environment fingerprint, backend settings, quantization label, and actual context size. The configured model profile must also match the profile used in the benchmark. Unknown quantization is not treated as equivalent. If a GPU backend or GPU layers are used, set a top-level `hardware_profile` in the config to identify the accelerator, for example a stable device/GPU name you verify on that machine. Without it, GPU benchmark records are not used for calibrated comparison.
+
+The default minimum is three **scored samples** per candidate across the most recent five compatible runs. This is a coverage threshold, not a statistical confidence guarantee. Failed runs and incomplete evidence do not qualify. If any memory-eligible candidate is missing compatible calibration, MEI-QX reports the comparison as incomplete rather than mixing benchmark scores from different conditions. It then retains resource-only ordering for `recommend`.
+
+Rubric scores are specific to the supplied suite. They are not a general intelligence ranking. Latency includes worker startup/model load/inference/shutdown, and is used only as a tie-breaker after rubric score and pass rate. Re-run benchmarks after changing a model file, quantization, backend settings, context, or device. Calibration records live in SQLite; use the same database when you want the history to remain available.
+
 ## Device-aware model catalog and recommendations
 
 Inspect the configured specialist inventory without launching workers:
@@ -218,6 +241,19 @@ Or it can select a model from the current resource-eligible candidates by role:
 
 A stage must define exactly one of `model` or `model_role`. Add the role to a model's `roles` array and provide calibrated `model_weights_mb`, `runtime_overhead_mb`, and `kv_cache_mb_per_1k_tokens` values. `memory_reserve_mb` is optional and defaults to 512 MB. Unknown free RAM or incomplete estimates make a candidate unverified. The selection policy is lowest configured estimated memory among eligible candidates; it is not a model intelligence ranking. In a multi-stage run, selection happens again before each stage, after the previous worker has exited.
 
+Dynamic stages support three policies:
+
+- `resource` (default): choose the lowest-memory runnable candidate that passes the RAM/context checks.
+- `benchmark`: require a complete, comparable benchmark ranking; fail the workflow if evidence is missing or incomparable.
+- `benchmark_or_resource`: use benchmark quality when every eligible candidate is calibrated; otherwise fall back explicitly to resource-only selection.
+
+For example:
+```json
+{"name": "coding-specialist", "model_role": "coding", "selection_policy": "benchmark_or_resource", "context_tokens": 2048}
+```
+
+A successful benchmark-based decision is saved in the pipeline step metrics, including the selected model, suite hash, score, sample count, and selection policy. The RAM/runtime eligibility gate always runs first; a high benchmark score can never make an oversized or unavailable model eligible. The one-model-at-a-time lock and load/unload sequence are unchanged.
+
 Run a fixed workflow:
 
 ```bash
@@ -252,7 +288,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 ## Not yet implemented
 
 - Automatic recovery/resumption of interrupted multi-stage workflows.
-- Large domain-specific evaluation suites and benchmark-calibrated specialist quality recommendations.
+- Large domain-specific evaluation suites and stronger statistical confidence estimates for specialist quality comparisons.
 - Automatic retry after confirmed recoverable memory failures (not Android low-memory kills).
 - Persistent single-model server residency for faster switching (current workers load and unload per stage).
 - Model download/cache manager and LoRA/QLoRA training pipeline.
@@ -264,7 +300,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 2. Allow-listed coordinator and sequential coding, research, math, and design workflows — implemented and real two-stage CI-tested.
 3. Runtime process-tree memory telemetry and SQLite metrics history — implemented; real-model telemetry assertion is in CI.
 4. Opt-in measured-memory context downshifting — implemented; safe recoverable-failure retry and persistent model lifecycle are still pending.
-5. Sequential specialist benchmark runner and quick smoke suite — implemented; role/context/RAM eligibility catalog implemented; benchmark-calibrated quality recommendations and larger domain-specific suites remain pending.
+5. Sequential specialist benchmark runner, SQLite calibration history, role/context/RAM eligibility, and strict comparable benchmark-based routing — implemented; larger domain-specific suites and stronger statistical confidence estimates remain pending.
 6. Dataset curation and adapter fine-tuning where suitable compute exists.
 7. Android/Termux + external SSD deployment and real-device testing.
 

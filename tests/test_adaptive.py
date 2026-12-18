@@ -119,6 +119,20 @@ class AdaptiveContextTests(unittest.TestCase):
         changed["model_path"] = "models/coder-q8.gguf"
         self.assertNotEqual(before, model_profile_fingerprint("coder", changed))
 
+
+    def test_model_file_change_at_same_path_invalidates_profile_fingerprint(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            model_file = Path(directory) / "model.gguf"
+            model_file.write_bytes(b"weights-v1")
+            spec = {"model_path": str(model_file), "backend": "llama.cpp"}
+            before = model_profile_fingerprint("coder", spec)
+            model_file.write_bytes(b"weights-v2-with-new-size")
+            after = model_profile_fingerprint("coder", spec)
+            self.assertNotEqual(before, after)
+
     def test_rejects_invalid_adaptive_settings(self):
         spec = dict(self.spec)
         spec["adaptive_context"] = {"enabled": True, "step_tokens": 0}

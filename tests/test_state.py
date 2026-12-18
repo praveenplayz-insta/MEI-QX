@@ -55,4 +55,46 @@ class Tests(unittest.TestCase):
    self.assertEqual(s.recent_model_metrics("coder","other-profile",10),[])
    s.close()
 
+
+ def test_benchmark_results_are_saved_and_filtered_by_model(self):
+  with tempfile.TemporaryDirectory() as d:
+   s=TaskStore(str(Path(d)/"q.db"))
+   compatibility={"fingerprint":"compat-a","context_tokens":1024,
+                  "runtime":{"quantization":"Q4_K_M"}}
+   models=[
+    {"model":"coder","model_profile_fingerprint":"profile-a",
+     "benchmark_compatibility":compatibility,"rubric_score_percent":90,
+     "scored_cases":4,"failed_cases":0},
+    {"model":"reviewer","model_profile_fingerprint":"profile-b",
+     "benchmark_compatibility":compatibility,"rubric_score_percent":80,
+     "scored_cases":4,"failed_cases":0},
+   ]
+   s.save_benchmark_model_results(
+    "run-a",{"sha256":"a"*64,"name":"test-suite"},"device-a",models
+   )
+   all_rows=s.benchmark_history(limit=10)
+   self.assertEqual(len(all_rows),2)
+   self.assertEqual({x["model"] for x in all_rows},{"coder","reviewer"})
+   self.assertEqual(all_rows[0]["compatibility_fingerprint"],"compat-a")
+   self.assertEqual(s.benchmark_history(models=["coder"]),[
+    next(x for x in all_rows if x["model"]=="coder")
+   ])
+   self.assertEqual(s.benchmark_history(models=["missing"]),[])
+   s.close()
+
+ def test_benchmark_results_migrate_into_existing_database(self):
+  with tempfile.TemporaryDirectory() as d:
+   path=Path(d)/"legacy.db"
+   import sqlite3
+   db=sqlite3.connect(path)
+   db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, model TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+   db.execute("CREATE TABLE pipeline_runs (id TEXT PRIMARY KEY, workflow TEXT NOT NULL, status TEXT NOT NULL, input_payload TEXT NOT NULL, result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+   db.execute("CREATE TABLE pipeline_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_index INTEGER NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL, input_payload TEXT NOT NULL, result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+   db.commit(); db.close()
+   s=TaskStore(str(path))
+   columns={row[1] for row in s.db.execute("PRAGMA table_info(benchmark_model_results)")}
+   self.assertIn("compatibility_fingerprint",columns)
+   self.assertEqual(s.benchmark_history(),[])
+   s.close()
+
 if __name__=="__main__": unittest.main()

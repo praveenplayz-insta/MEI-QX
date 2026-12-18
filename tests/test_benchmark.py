@@ -83,6 +83,7 @@ class BenchmarkTests(unittest.TestCase):
                 "echo-a": {
                     "command": [sys.executable, echo],
                     "backend": "test-echo",
+                    "quantization": "Q4_K_M",
                     "roles": ["coding"],
                     "default_context_tokens": 512,
                     "max_context_tokens": 2048,
@@ -90,6 +91,7 @@ class BenchmarkTests(unittest.TestCase):
                 "echo-b": {
                     "command": [sys.executable, echo],
                     "backend": "test-echo",
+                    "quantization": "Q4_K_M",
                     "roles": ["research"],
                     "default_context_tokens": 1024,
                     "max_context_tokens": 2048,
@@ -158,6 +160,49 @@ class BenchmarkTests(unittest.TestCase):
                     "SELECT status, COUNT(*) FROM tasks GROUP BY status"
                 ).fetchall()
                 self.assertEqual(dict(rows), {"completed": 4})
+            finally:
+                scheduler.close()
+
+
+    def test_benchmark_persists_comparable_calibration_metadata(self):
+        suite = {
+            "name": "shared-context-calibration",
+            "version": 1,
+            "cases": [{
+                "id": "marker",
+                "category": "format",
+                "context_tokens": 512,
+                "input": {"marker": "MEIQX_CALIBRATION_OK"},
+                "checks": {"contains_all": ["MEIQX_CALIBRATION_OK"]},
+            }],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            scheduler = self._make_scheduler(directory)
+            try:
+                with patch("meiqx.scheduler.require_memory", return_value=4096):
+                    report = run_benchmark(
+                        scheduler,
+                        ["echo-a", "echo-b"],
+                        suite=suite,
+                        report_path=Path(directory) / "calibration.json",
+                    )
+                self.assertTrue(all(
+                    item["benchmark_compatibility"] is not None
+                    for item in report["models"]
+                ))
+                self.assertEqual(
+                    report["models"][0]["benchmark_compatibility"]["fingerprint"],
+                    report["models"][1]["benchmark_compatibility"]["fingerprint"],
+                )
+                history = scheduler.store.benchmark_history(limit=10)
+                self.assertEqual(len(history), 2)
+                self.assertEqual(
+                    {item["model"] for item in history}, {"echo-a", "echo-b"}
+                )
+                self.assertTrue(all(item["context_tokens"] == 512 for item in history))
+                self.assertTrue(all(
+                    item["quantization"] == "Q4_K_M" for item in history
+                ))
             finally:
                 scheduler.close()
 

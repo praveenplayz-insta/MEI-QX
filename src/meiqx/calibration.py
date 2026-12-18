@@ -21,8 +21,16 @@ def _digest(value):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def benchmark_environment():
-    """Return a stable description of the execution environment, not free RAM."""
+def benchmark_environment(hardware_profile=None):
+    """Return a stable description of the execution environment, not free RAM.
+
+    hardware_profile is a user-supplied accelerator/device identifier, needed
+    when the backend uses a GPU that platform/CPU metadata cannot identify.
+    """
+    if hardware_profile is not None and (
+        not isinstance(hardware_profile, str) or not hardware_profile.strip()
+    ):
+        raise ValueError("hardware_profile must be a non-empty string or None")
     identity = {
         "system": platform.system(),
         "release": platform.release(),
@@ -30,6 +38,7 @@ def benchmark_environment():
         "processor": platform.processor(),
         "cpu_count": os.cpu_count(),
         "python": platform.python_version(),
+        "hardware_profile": hardware_profile.strip() if hardware_profile else None,
     }
     return {
         "identity": identity,
@@ -37,7 +46,10 @@ def benchmark_environment():
     }
 
 
-def benchmark_compatibility(model_spec, suite_sha256, environment_fingerprint, context_tokens):
+def benchmark_compatibility(
+    model_spec, suite_sha256, environment_fingerprint, context_tokens,
+    hardware_profile=None,
+):
     """Build an exact comparison key; unknown quantization is not comparable."""
     if not isinstance(model_spec, dict):
         return None
@@ -60,6 +72,16 @@ def benchmark_compatibility(model_spec, suite_sha256, environment_fingerprint, c
             return None
     if not runtime.get("backend"):
         runtime["backend"] = "custom"
+    backend_name = str(runtime["backend"]).casefold()
+    gpu_layers = model_spec.get("gpu_layers", 0)
+    uses_gpu = (
+        (isinstance(gpu_layers, int) and not isinstance(gpu_layers, bool) and gpu_layers > 0)
+        or backend_name in {"vllm", "mlx", "cuda", "rocm", "metal"}
+    )
+    if uses_gpu and (
+        not isinstance(hardware_profile, str) or not hardware_profile.strip()
+    ):
+        return None
 
     identity = {
         "schema_version": 1,
@@ -171,6 +193,7 @@ def calibrate_candidates(
     history,
     environment_fingerprint,
     requested_context_tokens=None,
+    hardware_profile=None,
     minimum_scored_samples=3,
     history_limit=5,
 ):
@@ -208,6 +231,7 @@ def calibrate_candidates(
                 record.get("suite_sha256"),
                 environment_fingerprint,
                 context,
+                hardware_profile=hardware_profile,
             )
             if (
                 compatibility is None
@@ -277,6 +301,8 @@ def calibrate_candidates(
         "calibrated_candidate_count": len(calibrated),
         "minimum_scored_samples": minimum_scored_samples,
         "history_limit": history_limit,
+        "ranking": [],
+        "recommended_model": None,
         "ranking_basis": (
             "Weighted rubric score on one identical benchmark suite, execution "
             "environment, quantization, backend settings, and context. This is "

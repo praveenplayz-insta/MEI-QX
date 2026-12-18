@@ -63,6 +63,28 @@ class TaskStore:
             "CREATE INDEX IF NOT EXISTS idx_pipeline_steps_run "
             "ON pipeline_steps(run_id, step_index)"
         )
+        self.db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS benchmark_model_results (
+                run_id TEXT NOT NULL,
+                model TEXT NOT NULL,
+                model_profile_fingerprint TEXT NOT NULL,
+                compatibility_fingerprint TEXT,
+                suite_sha256 TEXT NOT NULL,
+                suite_name TEXT NOT NULL,
+                environment_fingerprint TEXT NOT NULL,
+                context_tokens INTEGER,
+                quantization TEXT,
+                summary TEXT NOT NULL,
+                created REAL NOT NULL,
+                PRIMARY KEY(run_id, model)
+            )
+            """
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_benchmark_compatibility "
+            "ON benchmark_model_results(compatibility_fingerprint, model, created)"
+        )
         self._ensure_column("tasks", "metrics")
         self._ensure_column("pipeline_steps", "metrics")
         self.db.commit()
@@ -301,6 +323,109 @@ class TaskStore:
                 "created": row[3],
                 "updated": row[4],
                 "error": row[5],
+            }
+            for row in rows
+        ]
+
+
+    def save_benchmark_model_results(self, run_id, suite, environment_fingerprint, models):
+        """Persist per-model benchmark summaries for later compatible comparisons."""
+        if not isinstance(run_id, str) or not run_id:
+            raise ValueError("run_id must be a non-empty string")
+        if not isinstance(suite, dict) or not isinstance(models, list):
+            raise ValueError("suite must be an object and models must be an array")
+        suite_sha = suite.get("sha256")
+        suite_name = suite.get("name")
+        if not isinstance(suite_sha, str) or len(suite_sha) != 64:
+            raise ValueError("suite.sha256 must be a 64-character hash")
+        if not isinstance(suite_name, str) or not suite_name:
+            raise ValueError("suite.name must be a non-empty string")
+        if not isinstance(environment_fingerprint, str) or not environment_fingerprint:
+            raise ValueError("environment_fingerprint must be non-empty")
+
+        now = time.time()
+        rows = []
+        for item in models:
+            if not isinstance(item, dict):
+                raise ValueError("each benchmark model result must be an object")
+            model = item.get("model")
+            profile_fingerprint = item.get("model_profile_fingerprint")
+            compatibility = item.get("benchmark_compatibility")
+            if not isinstance(model, str) or not model:
+                raise ValueError("benchmark model result needs a model ID")
+            if not isinstance(profile_fingerprint, str) or not profile_fingerprint:
+                raise ValueError("benchmark model result needs a profile fingerprint")
+            if compatibility is not None and not isinstance(compatibility, dict):
+                raise ValueError("benchmark compatibility must be an object or null")
+            rows.append((
+                run_id,
+                model,
+                profile_fingerprint,
+                compatibility.get("fingerprint") if compatibility else None,
+                suite_sha,
+                suite_name,
+                environment_fingerprint,
+                compatibility.get("context_tokens") if compatibility else None,
+                compatibility.get("runtime", {}).get("quantization")
+                if compatibility else None,
+                self._dump(item),
+                now,
+            ))
+
+        self.db.executemany(
+            """
+            INSERT OR REPLACE INTO benchmark_model_results
+            (run_id,model,model_profile_fingerprint,compatibility_fingerprint,
+             suite_sha256,suite_name,environment_fingerprint,context_tokens,
+             quantization,summary,created)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            rows,
+        )
+        self.db.commit()
+
+    def benchmark_history(self, models=None, limit=500):
+        """Return recent persisted benchmark summaries, optionally for model IDs."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 5000:
+            raise ValueError("limit must be between 1 and 5000")
+        if models is not None:
+            if (
+                not isinstance(models, list)
+                or not all(isinstance(item, str) and item for item in models)
+            ):
+                raise ValueError("models must be a list of non-empty model IDs or None")
+            if not models:
+                return []
+            placeholders = ",".join("?" for _ in models)
+            query = (
+                "SELECT run_id,model,model_profile_fingerprint,compatibility_fingerprint,"
+                "suite_sha256,suite_name,environment_fingerprint,context_tokens,"
+                "quantization,summary,created FROM benchmark_model_results "
+                f"WHERE model IN ({placeholders}) ORDER BY created DESC LIMIT ?"
+            )
+            params = (*models, limit)
+        else:
+            query = (
+                "SELECT run_id,model,model_profile_fingerprint,compatibility_fingerprint,"
+                "suite_sha256,suite_name,environment_fingerprint,context_tokens,"
+                "quantization,summary,created FROM benchmark_model_results "
+                "ORDER BY created DESC LIMIT ?"
+            )
+            params = (limit,)
+        rows = self.db.execute(query, params).fetchall()
+        return [
+            {
+                "run_id": row[0],
+                "model": row[1],
+                "model_profile_fingerprint": row[2],
+                "compatibility_fingerprint": row[3],
+                "suite_sha256": row[4],
+                "suite_name": row[5],
+                "environment_fingerprint": row[6],
+                "context_tokens": row[7],
+                "quantization": row[8],
+                "summary": self._load(row[9]),
+                "created": row[10],
             }
             for row in rows
         ]

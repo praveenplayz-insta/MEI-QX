@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+from pathlib import Path
 
 from .context import context_memory_requirement, resolve_context_tokens
 
@@ -29,6 +30,20 @@ def model_profile_fingerprint(model_id, model_spec):
         value = model_spec.get(key)
         if isinstance(value, (str, int, float, bool)) or value is None:
             identity[key] = value
+
+    model_file = model_spec.get("model_path") or model_spec.get("model_file")
+    if isinstance(model_file, str) and model_file:
+        try:
+            stat = Path(model_file).expanduser().stat()
+            if Path(model_file).expanduser().is_file():
+                identity["model_file_signature"] = {
+                    "size_bytes": stat.st_size,
+                    "mtime_ns": stat.st_mtime_ns,
+                }
+        except OSError:
+            # Missing/unmounted files are already represented by their configured path.
+            pass
+
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 

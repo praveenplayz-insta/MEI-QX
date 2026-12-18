@@ -10,6 +10,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .adaptive import model_profile_fingerprint
+from .calibration import benchmark_compatibility, benchmark_environment
 from .context import resolve_context_tokens
 from .locking import scheduler_lock
 from .memory import available_memory_mb
@@ -550,6 +552,54 @@ def run_benchmark(
         _summarize_model([item for item in all_results if item["model"] == model_id])
         for model_id in model_ids
     ]
+    hardware_profile = scheduler.config.get("hardware_profile")
+    environment = benchmark_environment(hardware_profile)
+    detailed_summaries = []
+    for summary in model_summaries:
+        model_id = summary["model"]
+        spec = scheduler.models[model_id]
+        model_samples = [item for item in all_results if item["model"] == model_id]
+        selected_contexts = {
+            item.get("selected_context_tokens")
+            for item in model_samples
+            if isinstance(item.get("selected_context_tokens"), int)
+            and not isinstance(item.get("selected_context_tokens"), bool)
+        }
+        has_missing_context = any(
+            item.get("selected_context_tokens") is None for item in model_samples
+        )
+        context_is_comparable = (
+            len(selected_contexts) == 1
+            and not has_missing_context
+            and summary["failed_cases"] == 0
+        )
+        actual_context = next(iter(selected_contexts)) if context_is_comparable else None
+        compatibility = (
+            benchmark_compatibility(
+                spec, validated["sha256"], environment["fingerprint"], actual_context,
+                hardware_profile=hardware_profile,
+            )
+            if actual_context is not None
+            else None
+        )
+        detailed_summaries.append({
+            **summary,
+            "backend": spec.get("backend", "custom"),
+            "roles": spec.get("roles", []),
+            "quantization": spec.get("quantization"),
+            "gpu_layers": spec.get("gpu_layers"),
+            "threads": spec.get("threads"),
+            "default_context_tokens": spec.get("default_context_tokens"),
+            "actual_context_tokens": actual_context,
+            "model_profile_fingerprint": model_profile_fingerprint(model_id, spec),
+            "benchmark_compatibility": compatibility,
+            "calibration_note": (
+                "Comparable calibration metadata recorded."
+                if compatibility is not None
+                else "Not eligible for cross-model calibration: quantization must be explicit, "
+                     "and all samples must use one context with no failures."
+            ),
+        })
     report = {
         "schema_version": 1,
         "run_id": run_id,
@@ -567,6 +617,8 @@ def run_benchmark(
             "platform": platform.platform(),
             "python": sys.version.split()[0],
             "available_memory_mb_at_start": available_at_start,
+            "benchmark_identity": environment["identity"],
+            "benchmark_fingerprint": environment["fingerprint"],
         },
         "execution_policy": {
             "models_run_sequentially": True,
@@ -579,18 +631,7 @@ def run_benchmark(
             "They are not a general intelligence, reasoning, or model-quality ranking. "
             "Compare models only with the same suite, prompts, context, backend, and hardware."
         ),
-        "models": [
-            {
-                **summary,
-                "backend": scheduler.models[summary["model"]].get("backend", "custom"),
-                "roles": scheduler.models[summary["model"]].get("roles", []),
-                "gpu_layers": scheduler.models[summary["model"]].get("gpu_layers"),
-                "default_context_tokens": scheduler.models[summary["model"]].get(
-                    "default_context_tokens"
-                ),
-            }
-            for summary in model_summaries
-        ],
+        "models": detailed_summaries,
         "results": all_results,
     }
 
@@ -604,5 +645,11 @@ def run_benchmark(
     destination.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
+    )
+    scheduler.store.save_benchmark_model_results(
+        run_id,
+        {"sha256": validated["sha256"], "name": validated["name"]},
+        environment["fingerprint"],
+        detailed_summaries,
     )
     return report
