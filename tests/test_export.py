@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from meiqx.export import (
     _model_profile,
@@ -60,6 +61,13 @@ class ExportConfigTests(unittest.TestCase):
     def test_kv_cache_estimate_rejects_incomplete_model_config(self):
         with self.assertRaisesRegex(ValueError, "num_hidden_layers"):
             estimate_kv_cache_mb_per_1k({"hidden_size": 1024})
+
+    def test_available_ram_uses_existing_cgroup_aware_runtime_detector(self):
+        from meiqx.export import available_ram_gb
+        with patch("meiqx.export._available_memory_mb", return_value=4096):
+            self.assertEqual(available_ram_gb(), 4.0)
+        with patch("meiqx.export._available_memory_mb", return_value=None):
+            self.assertIsNone(available_ram_gb())
 
     def test_generated_profile_matches_existing_llama_cpp_worker_schema(self):
         config = validate_export_config({

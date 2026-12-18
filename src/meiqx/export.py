@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .memory import available_memory_mb as _available_memory_mb
+
 
 _ALLOWED_QUANTIZATIONS = {"Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"}
 _ROLE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -30,18 +32,9 @@ def sha256_file(path, chunk_size=1024 * 1024):
 
 
 def available_ram_gb():
-    """Return Linux MemAvailable in GiB, or None when it cannot be measured."""
-    meminfo = Path("/proc/meminfo")
-    if not meminfo.is_file():
-        return None
-    try:
-        for line in meminfo.read_text(encoding="ascii").splitlines():
-            if line.startswith("MemAvailable:"):
-                kib = int(line.split()[1])
-                return kib / (1024 * 1024)
-    except (OSError, ValueError, IndexError):
-        return None
-    return None
+    """Return usable free RAM in GiB, respecting host and cgroup limits."""
+    available_mb = _available_memory_mb()
+    return None if available_mb is None else available_mb / 1024
 
 
 def estimate_kv_cache_mb_per_1k(config):
@@ -356,6 +349,8 @@ def _model_profile(config, model_config, output_path, file_size_bytes, model_id,
 
 def run_adapter_export(prepared):
     """Merge a trained adapter and produce an actual llama.cpp GGUF quant."""
+    if sys.version_info < (3, 11):
+        raise RuntimeError("Adapter export requires Python 3.11 or newer; the normal MEI-QX runtime still supports Python 3.10.")
     config = prepared["config"]
     free_ram = available_ram_gb()
     if free_ram is not None and free_ram < config["min_free_ram_gb"]:
