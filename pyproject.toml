@@ -20,12 +20,14 @@ training = [
     "bitsandbytes>=0.50.0; python_version >= '3.11'",
     "accelerate>=1.16; python_version >= '3.11'",
     "safetensors>=0.4; python_version >= '3.11'",
+    "datasets>=4.8,<6; python_version >= '3.11'",
 ]
 
 [project.scripts]
 meiqx = "meiqx.cli:main"
 meiqx-train = "meiqx.train_cli:main"
 meiqx-export = "meiqx.export_cli:main"
+meiqx-dataset = "meiqx.dataset_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
