@@ -193,6 +193,33 @@ class TrainingConfigTests(unittest.TestCase):
         self.assertEqual(report["execution"]["device"], "cpu")
         self.assertEqual(report["execution"]["cpu_threads"], 2)
 
+    def test_resumable_training_settings_are_validated(self):
+        config = validate_training_config({
+            **self._config(),
+            "training_method": "lora_cpu",
+            "load_in_4bit": False,
+            "save_strategy": "steps",
+            "save_steps": 25,
+            "time_budget_minutes": 240,
+            "resume_from_checkpoint": "auto",
+        })
+        self.assertEqual(config["save_strategy"], "steps")
+        self.assertEqual(config["save_steps"], 25)
+        self.assertEqual(config["time_budget_minutes"], 240)
+        self.assertEqual(config["resume_from_checkpoint"], "auto")
+        for invalid in (
+            {"save_strategy": "minute"},
+            {"time_budget_minutes": 301},
+            {"resume_from_checkpoint": ""},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_training_config({
+                    **self._config(),
+                    "training_method": "lora_cpu",
+                    "load_in_4bit": False,
+                    **invalid,
+                })
+
     def test_cpu_lora_rejects_4bit_quantization(self):
         with self.assertRaisesRegex(ValueError, "CPU LoRA requires load_in_4bit=false"):
             validate_training_config({
