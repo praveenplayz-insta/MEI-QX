@@ -263,7 +263,8 @@ class Scheduler:
         )
 
         if benchmark_aware:
-            environment = benchmark_environment()
+            hardware_profile = self.config.get("hardware_profile")
+            environment = benchmark_environment(hardware_profile)
             history = self.store.benchmark_history(
                 models=runnable_ids,
                 limit=500,
@@ -274,6 +275,7 @@ class Scheduler:
                 history,
                 environment["fingerprint"],
                 requested_context_tokens=context_tokens,
+                hardware_profile=hardware_profile,
                 minimum_scored_samples=minimum_benchmark_samples,
                 history_limit=benchmark_history_limit,
             )
