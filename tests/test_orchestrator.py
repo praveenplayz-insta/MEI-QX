@@ -111,6 +111,18 @@ class OrchestratorTests(unittest.TestCase):
                     "kv_cache_mb_per_1k_tokens": 32,
                     "memory_reserve_mb": 128,
                 },
+                "coder-auto-unrunnable": {
+                    "command": ["meiqx-no-such-worker-command"],
+                    "kind": "specialist",
+                    "label": "coder-auto-unrunnable",
+                    "roles": ["coding"],
+                    "default_context_tokens": 512,
+                    "max_context_tokens": 2048,
+                    "model_weights_mb": 10,
+                    "runtime_overhead_mb": 10,
+                    "kv_cache_mb_per_1k_tokens": 1,
+                    "memory_reserve_mb": 32,
+                },
                 "reviewer-auto": {
                     "command": command,
                     "kind": "specialist",
@@ -284,7 +296,7 @@ class OrchestratorTests(unittest.TestCase):
         detail = self.scheduler.store.pipeline_detail(raised.exception.run_id)
         self.assertEqual(detail["status"], "failed")
         self.assertEqual(detail["steps"], [])
-        self.assertIn("No verified memory-eligible model", detail["error"])
+        self.assertIn("No verified runnable model", detail["error"])
         self.assertFalse(self.marker.exists())
 
     def test_workflow_rejects_ambiguous_fixed_and_role_model_selection(self):
