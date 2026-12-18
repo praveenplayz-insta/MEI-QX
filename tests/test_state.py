@@ -34,4 +34,25 @@ class Tests(unittest.TestCase):
    self.assertIn("metrics",step_columns)
    s.close()
 
+ def test_recent_model_metrics_combines_tasks_and_pipeline_stages_by_profile(self):
+  with tempfile.TemporaryDirectory() as d:
+   s=TaskStore(str(Path(d)/"q.db"))
+   fingerprint="profile-a"
+   s.enqueue("task","coder",{"_meiqx_user_payload":"x"})
+   s.set_status("task","completed",result={"ok":True},metrics={
+    "model_profile_fingerprint":fingerprint,"context_tokens":2048,
+    "process_tree_peak_rss_mb":1800
+   })
+   s.create_pipeline("run","coding-review","x")
+   s.create_pipeline_step("step","run",0,"coder","coder","x")
+   s.set_pipeline_step("step","completed",result={"ok":True},metrics={
+    "model_profile_fingerprint":fingerprint,"context_tokens":1024,
+    "process_tree_peak_rss_mb":1500
+   })
+   history=s.recent_model_metrics("coder",fingerprint,10)
+   self.assertEqual(len(history),2)
+   self.assertEqual({item["context_tokens"] for item in history},{1024,2048})
+   self.assertEqual(s.recent_model_metrics("coder","other-profile",10),[])
+   s.close()
+
 if __name__=="__main__": unittest.main()
