@@ -6,8 +6,10 @@ import sys
 from pathlib import Path
 
 from .benchmark import load_suite, run_benchmark
+from .catalog import model_catalog, recommend_models
 from .diagnostics import doctor, model_profiles
 from .orchestrator import Orchestrator, PipelineExecutionError
+from .memory import available_memory_mb
 from .scheduler import Scheduler
 
 
@@ -78,6 +80,22 @@ def main():
 
     subparsers.add_parser("doctor", help="check model files, executables, context, and RAM")
     subparsers.add_parser("models", help="list configured model profiles")
+    subparsers.add_parser("catalog", help="show the configured specialist model catalog")
+
+    recommend = subparsers.add_parser(
+        "recommend", help="find role-matching models that fit configured memory estimates"
+    )
+    recommend.add_argument("--role", required=True, help="specialist role, such as coding or research")
+    recommend.add_argument("--context-tokens", type=int, help="context size to evaluate for every candidate")
+    recommend.add_argument(
+        "--available-memory-mb", type=int,
+        help="override detected available RAM for a what-if device budget",
+    )
+    recommend.add_argument("--limit", type=int, default=10)
+    recommend.add_argument(
+        "--eligible-only", action="store_true",
+        help="omit profiles that are not verified as memory-eligible",
+    )
     subparsers.add_parser("workflows", help="list configured sequential workflows")
 
     status = subparsers.add_parser("status", help="show queue counts and recent tasks")
@@ -91,6 +109,37 @@ def main():
         return
     if args.action == "models":
         print(json.dumps(model_profiles(config), indent=2))
+        return
+    if args.action == "catalog":
+        models = model_catalog(config.get("models", {}))
+        print(json.dumps({
+            "model_count": len(models),
+            "models": models,
+            "note": "Configured metadata only; no model files are downloaded or loaded.",
+        }, indent=2))
+        return
+    if args.action == "recommend":
+        detected_memory = available_memory_mb()
+        selected_memory = (
+            args.available_memory_mb
+            if args.available_memory_mb is not None
+            else detected_memory
+        )
+        report = recommend_models(
+            config.get("models", {}),
+            role=args.role,
+            available_memory_mb=selected_memory,
+            context_tokens=args.context_tokens,
+            fallback_min_free_mb=int(config.get("min_free_mb", 700)),
+            limit=args.limit,
+            include_ineligible=not args.eligible_only,
+        )
+        report["memory_source"] = (
+            "command_line_override"
+            if args.available_memory_mb is not None
+            else "host_and_cgroup_detection"
+        )
+        print(json.dumps(report, indent=2))
         return
     if args.action == "context-plan":
         scheduler = Scheduler(config)
