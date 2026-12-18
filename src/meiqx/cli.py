@@ -96,6 +96,12 @@ def main():
         "--eligible-only", action="store_true",
         help="omit profiles that are not verified as memory-eligible",
     )
+    recommend.add_argument(
+        "--benchmark-aware", action="store_true",
+        help="rank only using comparable persisted benchmark results when available",
+    )
+    recommend.add_argument("--minimum-benchmark-samples", type=int, default=3)
+    recommend.add_argument("--benchmark-history-runs", type=int, default=5)
     subparsers.add_parser("workflows", help="list configured sequential workflows")
 
     status = subparsers.add_parser("status", help="show queue counts and recent tasks")
@@ -119,25 +125,52 @@ def main():
         }, indent=2))
         return
     if args.action == "recommend":
-        detected_memory = available_memory_mb()
-        selected_memory = (
-            args.available_memory_mb
-            if args.available_memory_mb is not None
-            else detected_memory
-        )
-        report = recommend_models(
-            config.get("models", {}),
-            role=args.role,
-            available_memory_mb=selected_memory,
-            context_tokens=args.context_tokens,
-            fallback_min_free_mb=int(config.get("min_free_mb", 700)),
-            limit=args.limit,
-            include_ineligible=not args.eligible_only,
-        )
-        report["memory_source"] = (
-            "command_line_override"
-            if args.available_memory_mb is not None
-            else "host_and_cgroup_detection"
+        if args.benchmark_aware:
+            scheduler = Scheduler(config)
+            try:
+                report = scheduler.recommend_for_role(
+                    role=args.role,
+                    context_tokens=args.context_tokens,
+                    benchmark_aware=True,
+                    minimum_benchmark_samples=args.minimum_benchmark_samples,
+                    benchmark_history_limit=args.benchmark_history_runs,
+                    available_memory_override=args.available_memory_mb,
+                )
+            finally:
+                scheduler.close()
+        else:
+            detected_memory = available_memory_mb()
+            selected_memory = (
+                args.available_memory_mb
+                if args.available_memory_mb is not None
+                else detected_memory
+            )
+            report = recommend_models(
+                config.get("models", {}),
+                role=args.role,
+                available_memory_mb=selected_memory,
+                context_tokens=args.context_tokens,
+                fallback_min_free_mb=int(config.get("min_free_mb", 700)),
+                limit=None,
+                include_ineligible=not args.eligible_only,
+            )
+            report["memory_source"] = (
+                "command_line_override"
+                if args.available_memory_mb is not None
+                else "host_and_cgroup_detection"
+            )
+        models = report["models"]
+        if args.eligible_only:
+            models = [
+                item for item in models
+                if item.get("eligible") and (
+                    not args.benchmark_aware or item.get("runnable")
+                )
+            ]
+        report["models"] = models[:args.limit]
+        report["candidate_count"] = len(report["models"])
+        report["eligible_count"] = sum(
+            1 for item in report["models"] if item.get("eligible")
         )
         print(json.dumps(report, indent=2))
         return
