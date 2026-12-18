@@ -92,21 +92,13 @@ def stop_process(process):
     if process.poll() is not None:
         return
 
-    if os.name != "nt":
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-            process.wait(timeout=5)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    else:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
+    # The server inherits the worker's process group, so terminate only this
+    # child here. The scheduler can still kill the complete group on timeout.
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
 
     try:
         process.wait(timeout=5)
@@ -171,7 +163,9 @@ def run_request(request):
             stdout=server_log,
             stderr=subprocess.STDOUT,
             shell=False,
-            start_new_session=(os.name != "nt"),
+            # Inherit the scheduler worker's process group. If the scheduler
+            # has to kill a timed-out worker, the model server must die with it.
+            start_new_session=False,
         )
         try:
             deadline = time.monotonic() + startup_timeout
