@@ -23,10 +23,17 @@ class RuntimeTelemetryTests(unittest.TestCase):
                 )
 
             add_process(100, 1024, "200 300")
+            # Thread 101 spawned process 500; thread-specific child lists must
+            # be included as well as the thread-group leader's children file.
+            (root / "100" / "task" / "101").mkdir()
+            (root / "100" / "task" / "101" / "children").write_text(
+                "500", encoding="utf-8"
+            )
             add_process(200, 2048)
             add_process(300, 3072, "400")
             add_process(400, 4096)
-            self.assertEqual(process_tree_rss_kb(100, root), 10240)
+            add_process(500, 512)
+            self.assertEqual(process_tree_rss_kb(100, root), 10752)
 
     def test_missing_or_exited_process_returns_none(self):
         with tempfile.TemporaryDirectory() as temp_dir:
