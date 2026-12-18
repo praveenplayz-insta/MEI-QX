@@ -18,7 +18,7 @@ This is a first usable training pipeline, not a claim that a small starter datas
 
 ## Install
 
-The normal pip install -e . runtime does not install machine-learning dependencies. On a CUDA-enabled Linux environment such as a Kaggle GPU notebook:
+The normal pip install -e . runtime does not install machine-learning dependencies. On a CUDA-enabled Linux environment such as a Kaggle GPU notebook with Python 3.11 or newer. The current optional training stack uses PyTorch 2.6+, Transformers 5.x, PEFT 0.22+, Accelerate 1.16+, and bitsandbytes 0.50+. The bitsandbytes GPU matrix lists NVIDIA SM60+ as the minimum for 4-bit QLoRA and SM75+ as recommended; a Tesla T4 is in the recommended SM75 class.
 
 ~~~bash
 pip install -e ".[training]"
@@ -42,7 +42,7 @@ The committed coding-starter.jsonl contains only ten small examples to test data
 
 ## First coding specialist on a Kaggle T4
 
-The example config uses a small 1.5B coder model, 4-bit NF4, context length 1024, LoRA rank 16, micro-batch size 1, and gradient accumulation 8. It is a conservative starting point for a 16 GB T4, not a guarantee for every model or dataset. Large prompt lengths, long completions, model architecture, and runtime versions all affect memory. The trainer checks the available GPU memory threshold before loading the base model.
+The example config uses a small 1.5B coder model, 4-bit NF4, context length 1024, LoRA rank 16, micro-batch size 1, and gradient accumulation 8. Model loading uses the Transformers 5 `dtype` parameter. It is a conservative starting point for a 16 GB T4, not a guarantee for every model or dataset. Large prompt lengths, long completions, model architecture, and runtime versions all affect memory. The trainer checks the available GPU memory threshold before loading the base model.
 
 Review and edit training/configs/coding-t4.example.json. Set dataset_path to your own JSONL file and choose a fresh output_dir for every run.
 

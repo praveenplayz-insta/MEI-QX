@@ -8,6 +8,7 @@ import inspect
 import json
 import os
 import platform
+import sys
 import time
 from pathlib import Path
 
@@ -226,6 +227,9 @@ def _make_training_arguments(TrainingArguments, config, output_dir, bf16):
 
 def run_qlora_training(prepared):
     """Run one model's QLoRA job and save adapter plus before/after metrics."""
+    if sys.version_info < (3, 11):
+        raise RuntimeError("QLoRA training requires Python 3.11 or newer; the normal MEI-QX runtime still supports Python 3.10.")
+
     try:
         import torch
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
@@ -303,7 +307,7 @@ def run_qlora_training(prepared):
             config["base_model"],
             quantization_config=quantization,
             device_map={"": gpu_index},
-            torch_dtype=compute_dtype,
+            dtype=compute_dtype,
             trust_remote_code=False,
         )
         model.config.use_cache = True
