@@ -29,6 +29,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for command in ("workflow", "coordinate", "workflows", "pipeline-status", "benchmark", "catalog", "recommend"):
             self.assertIn(command, result.stdout)
+        self.assertIn("--benchmark-aware", result.stdout)
 
 
     def test_catalog_command_reads_example_profiles_without_loading_models(self):
@@ -97,6 +98,9 @@ class CliTests(unittest.TestCase):
             {"coding-review", "research-synthesis", "math-solve", "design-brief"},
         )
         self.assertTrue(all(item["stages"] for item in workflows))
+        coding = next(item for item in workflows if item["name"] == "coding-review")
+        self.assertEqual(coding["stages"][0]["model_role"], "coding")
+        self.assertEqual(coding["stages"][0]["selection_policy"], "resource")
 
 
 if __name__ == "__main__":
