@@ -248,6 +248,10 @@ _DEFAULTS = {
     "min_gpu_memory_gb": 10.0,
     "training_method": "qlora",
     "cpu_num_threads": 4,
+    "save_strategy": "epoch",
+    "save_steps": 50,
+    "time_budget_minutes": 0,
+    "resume_from_checkpoint": "auto",
     "lock_file": "data/scheduler.lock",
 }
 
@@ -263,7 +267,8 @@ def validate_training_config(raw):
         "lora_r", "lora_alpha", "lora_dropout", "lora_target_modules",
         "load_in_4bit", "gradient_checkpointing", "max_eval_samples",
         "max_new_tokens", "min_gpu_memory_gb", "lock_file",
-        "training_method", "cpu_num_threads",
+        "training_method", "cpu_num_threads", "save_strategy", "save_steps",
+        "time_budget_minutes", "resume_from_checkpoint",
     }
     unknown = set(raw) - allowed
     if unknown:
@@ -302,6 +307,7 @@ def validate_training_config(raw):
         ("max_eval_samples", 500),
         ("max_new_tokens", 2048),
         ("cpu_num_threads", 128),
+        ("save_steps", 10000),
     ):
         config[key] = _positive_int(key, config[key], maximum)
     if config["max_new_tokens"] >= config["max_seq_length"] - 32:
@@ -321,6 +327,14 @@ def validate_training_config(raw):
         raise ValueError("lora_target_modules must be a non-empty list of unique module names")
     if config["training_method"] not in {"qlora", "lora_cpu"}:
         raise ValueError("training_method must be 'qlora' or 'lora_cpu'")
+    if config["save_strategy"] not in {"epoch", "steps"}:
+        raise ValueError("save_strategy must be 'epoch' or 'steps'")
+    if not isinstance(config["time_budget_minutes"], int) or isinstance(config["time_budget_minutes"], bool) or not 0 <= config["time_budget_minutes"] <= 300:
+        raise ValueError("time_budget_minutes must be an integer from 0 to 300")
+    resume = config["resume_from_checkpoint"]
+    if not isinstance(resume, str) or not resume.strip():
+        raise ValueError("resume_from_checkpoint must be 'auto' or a non-empty path")
+    config["resume_from_checkpoint"] = resume.strip()
     if config["training_method"] == "qlora" and config["load_in_4bit"] is not True:
         raise ValueError("This trainer supports 4-bit QLoRA only: QLoRA requires load_in_4bit=true")
     if config["training_method"] == "lora_cpu" and config["load_in_4bit"] is not False:
@@ -347,6 +361,12 @@ def prepare_training_run(config_path):
         if not candidate.is_absolute():
             candidate = base / candidate
         config[key] = str(candidate.resolve())
+
+    if config["resume_from_checkpoint"] != "auto":
+        resume_path = Path(config["resume_from_checkpoint"]).expanduser()
+        if not resume_path.is_absolute():
+            resume_path = base / resume_path
+        config["resume_from_checkpoint"] = str(resume_path.resolve())
 
     train, validation, manifest = load_and_split_dataset(
         config["dataset_path"], config["role"],
