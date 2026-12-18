@@ -216,7 +216,7 @@ Or it can select a model from the current resource-eligible candidates by role:
 {"name": "coding-specialist", "model_role": "coding", "context_tokens": 2048}
 ```
 
-A stage must define exactly one of `model` or `model_role`. Add the role to a model's `roles` array and provide calibrated `model_weights_mb`, `runtime_overhead_mb`, `kv_cache_mb_per_1k_tokens`, and reserve values. Unknown free RAM or incomplete estimates make a candidate unverified. The selection policy is lowest configured estimated memory among eligible candidates; it is not a model intelligence ranking. In a multi-stage run, selection happens again before each stage, after the previous worker has exited.
+A stage must define exactly one of `model` or `model_role`. Add the role to a model's `roles` array and provide calibrated `model_weights_mb`, `runtime_overhead_mb`, and `kv_cache_mb_per_1k_tokens` values. `memory_reserve_mb` is optional and defaults to 512 MB. Unknown free RAM or incomplete estimates make a candidate unverified. The selection policy is lowest configured estimated memory among eligible candidates; it is not a model intelligence ranking. In a multi-stage run, selection happens again before each stage, after the previous worker has exited.
 
 Run a fixed workflow:
 
