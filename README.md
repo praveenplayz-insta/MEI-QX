@@ -11,6 +11,7 @@ A local-first AI orchestration foundation for resource-constrained devices. Its 
 - Sequential worker subprocess lifecycle; a worker must exit before the next task starts.
 - Available-memory preflight before launching a worker; Linux detection respects cgroup v1/v2 limits as well as host MemAvailable.
 - Per-model context limits, configurable KV-cache estimates, and opt-in memory-aware context downshifting.
+- Role-aware model catalog and read-only memory/context eligibility recommendations; no model is loaded to generate a shortlist.
 - Worker timeout, process-group cleanup, strict JSON output validation, and runtime process-tree memory telemetry.
 - llama.cpp backend that starts one local `llama-server`, performs chat completion, and shuts it down before returning.
 - Configured workflow orchestrator with an allow-listed LLM coordinator, ordered specialist stages, output hand-off, and persistent per-stage traces.
@@ -130,6 +131,32 @@ To save a report at a chosen location:
 meiqx --config meiqx.coordinator.json benchmark --model coder --output reports/coder-baseline.json
 ```
 
+## Device-aware model catalog and recommendations
+
+Inspect the configured specialist inventory without launching workers:
+
+```bash
+meiqx --config meiqx.coordinator.json catalog
+```
+
+Get a shortlist for one kind of work using detected free RAM (including cgroup limits on supported Linux systems):
+
+```bash
+meiqx --config meiqx.coordinator.json recommend --role coding
+meiqx --config meiqx.coordinator.json recommend --role research --context-tokens 4096
+```
+
+For a what-if memory budget, pass an explicit number in MB. This is useful for checking a proposed device budget, but it is not a measurement of total installed RAM:
+
+```bash
+meiqx --config meiqx.coordinator.json recommend --role coding --available-memory-mb 2500
+meiqx --config meiqx.coordinator.json recommend --role coding --available-memory-mb 2500 --eligible-only
+```
+
+A profile is marked **eligible** only when its declared role matches, the chosen context is within its configured limits, all three model weight/runtime/KV-cache estimates are present and valid, and the supplied/detected available RAM meets the estimated requirement. Missing estimates are marked unverified, not treated as a pass. Profiles without the requested role or with insufficient RAM remain visible unless `--eligible-only` is used.
+
+These are resource-eligibility hints, not model-quality rankings. The catalog does not infer real GGUF file sizes, benchmark quality, or actual device performance. Replace illustrative config estimates with measured values, then run the same benchmark suite on the target device to compare actual outcomes. The recommendation command is read-only and never loads a model.
+
 ## llama.cpp backend
 
 1. Build/install llama.cpp and make `llama-server` available on PATH (or set `llama_server` to its executable path).
@@ -211,7 +238,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 ## Not yet implemented
 
 - Automatic recovery/resumption of interrupted multi-stage workflows.
-- Benchmark-calibrated specialist model recommendations and quality evaluation.
+- Large domain-specific evaluation suites and benchmark-calibrated specialist quality recommendations.
 - Automatic retry after confirmed recoverable memory failures (not Android low-memory kills).
 - Persistent single-model server residency for faster switching (current workers load and unload per stage).
 - Model download/cache manager and LoRA/QLoRA training pipeline.
@@ -223,7 +250,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 2. Allow-listed coordinator and sequential coding, research, math, and design workflows — implemented and real two-stage CI-tested.
 3. Runtime process-tree memory telemetry and SQLite metrics history — implemented; real-model telemetry assertion is in CI.
 4. Opt-in measured-memory context downshifting — implemented; safe recoverable-failure retry and persistent model lifecycle are still pending.
-5. Sequential specialist benchmark runner and quick smoke suite — implemented; large domain-specific evaluations and model recommendations remain pending.
+5. Sequential specialist benchmark runner and quick smoke suite — implemented; role/context/RAM eligibility catalog implemented; benchmark-calibrated quality recommendations and larger domain-specific suites remain pending.
 6. Dataset curation and adapter fine-tuning where suitable compute exists.
 7. Android/Termux + external SSD deployment and real-device testing.
 
