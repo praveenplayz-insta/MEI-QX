@@ -25,6 +25,7 @@ training = [
 [project.scripts]
 meiqx = "meiqx.cli:main"
 meiqx-train = "meiqx.train_cli:main"
+meiqx-export = "meiqx.export_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
