@@ -51,12 +51,13 @@ class TrainCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("does not exist", result.stderr)
 
-    def test_train_cli_help_explains_optional_gpu_training(self):
+    def test_train_cli_help_explains_cpu_and_gpu_training_modes(self):
         result = self._run("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("validate", result.stdout)
         self.assertIn("run", result.stdout)
-        self.assertIn("one CUDA model", result.stdout)
+        self.assertIn("CPU LoRA or CUDA", result.stdout)
+        self.assertIn("4-bit QLoRA", result.stdout)
 
 
 if __name__ == "__main__":
