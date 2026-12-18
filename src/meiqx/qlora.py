@@ -202,8 +202,9 @@ def _make_training_arguments(TrainingArguments, config, output_dir, bf16, *, cpu
         "per_device_eval_batch_size": 1,
         "gradient_accumulation_steps": config["gradient_accumulation_steps"],
         "logging_steps": 5,
-        "save_strategy": "epoch",
+        "save_strategy": config["save_strategy"],
         "save_total_limit": 2,
+        "save_steps": config["save_steps"],
         "fp16": False if cpu_mode else not bf16,
         "bf16": False if cpu_mode else bf16,
         "optim": "adamw_torch" if cpu_mode else "paged_adamw_8bit",
@@ -238,9 +239,11 @@ def run_qlora_training(prepared):
             AutoModelForCausalLM,
             AutoTokenizer,
             Trainer,
+            TrainerCallback,
             TrainingArguments,
             set_seed,
         )
+        from transformers.trainer_utils import get_last_checkpoint
     except ImportError as exc:
         raise RuntimeError(
             "Training dependencies are missing. Install MEI-QX with the matching extra: "
@@ -253,9 +256,18 @@ def run_qlora_training(prepared):
         raise ValueError(f"Unsupported training method: {training_method}")
     cpu_mode = training_method == "lora_cpu"
     output_dir = Path(config["output_dir"]).expanduser().resolve()
-    if output_dir.exists() and any(output_dir.iterdir()):
+    checkpoint_dir = output_dir / "checkpoints"
+    resume_setting = config.get("resume_from_checkpoint", "auto")
+    if resume_setting == "auto":
+        resume_checkpoint = get_last_checkpoint(str(checkpoint_dir)) if checkpoint_dir.is_dir() else None
+    else:
+        resume_checkpoint = str(Path(resume_setting).expanduser().resolve())
+        if not Path(resume_checkpoint).is_dir():
+            raise ValueError(f"Resume checkpoint does not exist: {resume_checkpoint}")
+    if output_dir.exists() and any(output_dir.iterdir()) and not resume_checkpoint:
         raise ValueError(
-            f"Output directory is not empty: {output_dir}. Choose a new output_dir to protect previous checkpoints."
+            f"Output directory is not empty and contains no resumable Trainer checkpoint: {output_dir}. "
+            "Choose a new output_dir or restore the saved checkpoint artifact."
         )
     if int(os.environ.get("WORLD_SIZE", "1")) > 1:
         raise RuntimeError("Distributed/multi-process training is disabled; MEI-QX trains one specialist model at a time.")
@@ -388,8 +400,38 @@ def run_qlora_training(prepared):
             "processing_class" if "processing_class" in trainer_parameters else "tokenizer"
         )
         trainer_kwargs[tokenizer_parameter] = tokenizer
-        trainer = Trainer(**trainer_kwargs)
-        train_result = trainer.train()
+
+        callbacks = []
+        if config["time_budget_minutes"] > 0:
+            class _TimeBudgetCallback(TrainerCallback):
+                def __init__(self, budget_minutes):
+                    self.budget_seconds = budget_minutes * 60
+                    self.started_at = None
+                    self.triggered = False
+
+                def on_train_begin(self, args, state, control, **kwargs):
+                    self.started_at = time.monotonic()
+                    return control
+
+                def on_step_end(self, args, state, control, **kwargs):
+                    if (
+                        self.started_at is not None
+                        and not self.triggered
+                        and time.monotonic() - self.started_at >= self.budget_seconds
+                    ):
+                        self.triggered = True
+                        control.should_save = True
+                        control.should_training_stop = True
+                        print("MEI-QX time budget reached; saving a resumable checkpoint.")
+                    return control
+
+            time_budget_callback = _TimeBudgetCallback(config["time_budget_minutes"])
+            callbacks.append(time_budget_callback)
+        else:
+            time_budget_callback = None
+
+        trainer = Trainer(**trainer_kwargs, callbacks=callbacks)
+        train_result = trainer.train(resume_from_checkpoint=resume_checkpoint)
         final_adapter = output_dir / "final_adapter"
         trainer.save_model(str(final_adapter))
         tokenizer.save_pretrained(final_adapter)
@@ -398,9 +440,13 @@ def run_qlora_training(prepared):
         after = _generation_evaluation(model, tokenizer, eval_examples, config, torch)
         _write_json(output_dir / "evaluation_after.json", after)
 
+        global_step = int(trainer.state.global_step)
+        planned_steps = int(trainer.state.max_steps)
+        training_complete = global_step >= planned_steps
+        latest_checkpoint = get_last_checkpoint(str(checkpoint_dir)) if checkpoint_dir.is_dir() else None
         report = {
             "schema_version": 1,
-            "status": "training_completed",
+            "status": "training_completed" if training_complete else "checkpoint_saved_resume_available",
             "task_role": config["role"],
             "base_model": config["base_model"],
             "method": "CPU LoRA (float32)" if cpu_mode else "4-bit QLoRA",
@@ -416,6 +462,11 @@ def run_qlora_training(prepared):
             },
             "training": {
                 "epochs": config["num_train_epochs"],
+                "global_step": global_step,
+                "planned_steps": planned_steps,
+                "save_strategy": config["save_strategy"],
+                "resume_checkpoint_used": resume_checkpoint,
+                "latest_checkpoint": latest_checkpoint,
                 "learning_rate": config["learning_rate"],
                 "lora_rank": config["lora_r"],
                 "lora_alpha": config["lora_alpha"],
@@ -431,6 +482,7 @@ def run_qlora_training(prepared):
             ),
             "adapter_path": str(final_adapter),
             "duration_seconds": round(time.time() - started, 2),
+            "resume_available": bool(latest_checkpoint),
             "limitations": [
                 "A held-out exact-match/rubric score is only as useful as its evaluation examples and checks.",
                 "The ten-example starter dataset is only a smoke test; it is not enough to establish coding quality.",
@@ -442,6 +494,9 @@ def run_qlora_training(prepared):
         _write_json(output_dir / "training_config_used.json", config)
         print(json.dumps({
             "status": report["status"],
+            "global_step": global_step,
+            "planned_steps": planned_steps,
+            "latest_checkpoint": latest_checkpoint,
             "method": report["method"],
             "adapter_path": report["adapter_path"],
             "before_rubric_pass_rate": baseline["rubric_pass_rate_percent"],

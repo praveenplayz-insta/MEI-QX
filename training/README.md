@@ -1,6 +1,14 @@
 # MEI-QX specialist training and GGUF export
 
-MEI-QX provides an optional one-model-at-a-time 4-bit NF4 QLoRA training path and a CPU-based LoRA adapter export path for llama.cpp. The normal runtime remains lightweight; install the ML extra only in a suitable training/export environment.
+MEI-QX provides one-model-at-a-time CPU LoRA and 4-bit NF4 QLoRA training paths, plus a CPU-based LoRA adapter export path for llama.cpp. The normal runtime remains lightweight; install the ML extra only in a suitable training/export environment.
+
+## Resumable GitHub CPU training
+
+The repository's public GitHub Actions runner is a standard Ubuntu runner (4 vCPU, 16 GB RAM, 14 GB SSD). GitHub currently documents a 6-hour maximum per hosted job. The dedicated workflow uses a lower time budget, saves Trainer checkpoints, uploads the dataset/config/checkpoint state as an artifact, and automatically dispatches a continuation run until the configured epoch target is reached. This keeps training independent of a ChatGPT conversation.
+
+Start it from **Actions → MEI-QX resumable CPU specialist training → Run workflow**. The defaults use the 0.5B Qwen2.5-Coder-Instruct base model, the curated Apache-2.0 Python dataset capped at 1,000 examples, one epoch, and CPU LoRA in float32. Increase the example cap only after measuring the first run. The workflow keeps the resolved dataset revision and JSONL file in its state artifact so continuation runs use the same data. Artifacts have a 14-day retention period; download the final adapter when training completes.
+
+This is parameter-efficient fine-tuning of an existing model, **not pretraining a new foundation model from scratch**. One epoch over 1,000 curated examples is an initial coding-specialist experiment, not proof of broad coding ability. Evaluate it on an independent coding benchmark before using it. Training time must be measured on the first run: CPU throughput varies greatly with sequence length, prompt lengths, and runner load, so no reliable total duration can be promised from sample count alone.
 
 ## Prepare a larger coding dataset
 
