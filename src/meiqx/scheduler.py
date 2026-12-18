@@ -9,9 +9,10 @@ import time
 import uuid
 from pathlib import Path
 
+from .adaptive import model_profile_fingerprint, plan_context_tokens
 from .context import context_memory_requirement, resolve_context_tokens
 from .locking import scheduler_lock
-from .memory import require_memory
+from .memory import available_memory_mb, require_memory
 from .state import TaskStore
 from .telemetry import RuntimeSampler
 
@@ -139,14 +140,44 @@ class Scheduler:
     def _execute(self, task):
         started = time.monotonic()
         sampler = RuntimeSampler(self.memory_sample_interval_seconds)
+        context_info = {}
         try:
-            return self._execute_worker(task, sampler)
+            return self._execute_worker(task, sampler, context_info)
         finally:
-            self.last_execution_metrics = sampler.as_dict(
-                time.monotonic() - started
-            )
+            metrics = sampler.as_dict(time.monotonic() - started)
+            metrics.update(context_info)
+            self.last_execution_metrics = metrics
 
-    def _execute_worker(self, task, sampler):
+    def _model_memory_history(self, model_id, model_spec):
+        settings = model_spec.get("adaptive_context", {})
+        if not isinstance(settings, dict) or settings.get("enabled") is not True:
+            return []
+        limit = settings.get("history_limit", 10)
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+            limit = 10
+        fingerprint = model_profile_fingerprint(model_id, model_spec)
+        return self.store.recent_model_metrics(
+            model_id, fingerprint, min(limit, 100)
+        )
+
+    def context_plan(self, model_id, context_tokens=None):
+        """Return a read-only memory-aware context recommendation for a model."""
+        if model_id not in self.models:
+            raise ValueError(f"Unknown model id: {model_id}")
+        spec = self.models[model_id]
+        if not isinstance(spec, dict):
+            raise ValueError(f"Model profile must be an object: {model_id}")
+        history = self._model_memory_history(model_id, spec)
+        return plan_context_tokens(
+            model_id,
+            spec,
+            requested_context_tokens=context_tokens,
+            available_memory_mb=available_memory_mb(),
+            fallback_min_free_mb=self.min_free_mb,
+            history=history,
+        )
+
+    def _execute_worker(self, task, sampler, context_info=None):
         # Capture the pre-load memory baseline, including tasks rejected by
         # the memory preflight before a worker process is created.
         sampler.sample()
@@ -163,12 +194,21 @@ class Scheduler:
         if not isinstance(saved, dict) or "_meiqx_user_payload" not in saved:
             raise ValueError("Invalid queued task payload")
 
-        context_tokens = resolve_context_tokens(
-            spec, saved.get("_meiqx_context_tokens")
+        requested_context_tokens = saved.get("_meiqx_context_tokens")
+        history = self._model_memory_history(task["model"], spec)
+        plan = plan_context_tokens(
+            task["model"],
+            spec,
+            requested_context_tokens=requested_context_tokens,
+            available_memory_mb=available_memory_mb(),
+            fallback_min_free_mb=self.min_free_mb,
+            history=history,
         )
-        required_memory = context_memory_requirement(
-            spec, context_tokens, self.min_free_mb
-        )
+        context_tokens = plan["selected_context_tokens"]
+        required_memory = plan["required_memory_mb"]
+        if context_info is not None:
+            context_info.update(plan)
+            context_info["context_tokens"] = context_tokens
         require_memory(required_memory)
 
         timeout = int(spec.get("timeout_seconds", self.default_timeout))
