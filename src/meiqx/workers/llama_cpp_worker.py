@@ -8,7 +8,6 @@ file so startup failures are diagnosable without retaining unbounded logs in RAM
 import json
 import math
 import os
-import signal
 import socket
 import subprocess
 import sys
@@ -88,7 +87,7 @@ def _tail_log(log_file, limit=4000):
 
 
 def stop_process(process):
-    """Stop the server process group, escalating to a hard kill if needed."""
+    """Stop the model server child process, escalating to a hard kill if needed."""
     if process.poll() is not None:
         return
 
