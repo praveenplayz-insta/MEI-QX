@@ -71,18 +71,24 @@ def _read_process_rss_kb(pid, proc_root=Path("/proc")):
 
 
 def _read_children(pid, proc_root=Path("/proc")):
+    """Read children created by any thread in this process."""
+    task_root = Path(proc_root) / str(pid) / "task"
     try:
-        raw = (
-            Path(proc_root) / str(pid) / "task" / str(pid) / "children"
-        ).read_text().strip()
+        thread_dirs = list(task_root.iterdir())
     except OSError:
         return []
+
     children = []
-    for item in raw.split():
+    for thread_dir in thread_dirs:
         try:
-            children.append(int(item))
-        except ValueError:
+            raw = (thread_dir / "children").read_text().strip()
+        except OSError:
             continue
+        for item in raw.split():
+            try:
+                children.append(int(item))
+            except ValueError:
+                continue
     return children
 
 
