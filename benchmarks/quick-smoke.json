@@ -1,0 +1,78 @@
+{
+  "name": "MEI-QX quick smoke",
+  "version": 1,
+  "description": "A small instruction-following smoke suite. It is not a general model quality or intelligence ranking.",
+  "cases": [
+    {
+      "id": "exact-token",
+      "category": "instruction-following",
+      "input": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Follow the instruction exactly. Output only the requested token."
+          },
+          {
+            "role": "user",
+            "content": "Write exactly this token: MEIQX_BENCH_OK"
+          }
+        ],
+        "temperature": 0,
+        "max_tokens": 32
+      },
+      "checks": {
+        "contains_all": [
+          "MEIQX_BENCH_OK"
+        ]
+      }
+    },
+    {
+      "id": "basic-arithmetic",
+      "category": "basic-reasoning",
+      "input": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Answer the question directly and briefly."
+          },
+          {
+            "role": "user",
+            "content": "What is 19 + 23? Include the answer 42."
+          }
+        ],
+        "temperature": 0,
+        "max_tokens": 64
+      },
+      "checks": {
+        "contains_all": [
+          "42"
+        ]
+      }
+    },
+    {
+      "id": "simple-explanation",
+      "category": "explanation",
+      "input": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Answer in one clear sentence."
+          },
+          {
+            "role": "user",
+            "content": "Why should a low-memory phone run only one large AI model at a time?"
+          }
+        ],
+        "temperature": 0,
+        "max_tokens": 96
+      },
+      "checks": {
+        "contains_any": [
+          "memory",
+          "RAM"
+        ],
+        "min_chars": 20
+      }
+    }
+  ]
+}
