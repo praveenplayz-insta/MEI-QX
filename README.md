@@ -10,7 +10,7 @@ A local-first AI orchestration foundation for resource-constrained devices. Its 
 - Cross-process OS lock around the complete queue-drain operation.
 - Sequential worker subprocess lifecycle; a worker must exit before the next task starts.
 - Available-memory preflight before launching a worker; Linux detection respects cgroup v1/v2 limits as well as host MemAvailable.
-- Per-model context limits and configurable KV-cache memory estimates.
+- Per-model context limits, configurable KV-cache estimates, and opt-in memory-aware context downshifting.
 - Worker timeout, process-group cleanup, strict JSON output validation, and runtime process-tree memory telemetry.
 - llama.cpp backend that starts one local `llama-server`, performs chat completion, and shuts it down before returning.
 - Configured workflow orchestrator with an allow-listed LLM coordinator, ordered specialist stages, output hand-off, and persistent per-stage traces.
@@ -61,6 +61,38 @@ Example submission:
 meiqx --config meiqx.json submit --model coder --context-tokens 2048 --input '"Write a Python function that sorts a list."'
 meiqx --config meiqx.json run
 ```
+
+## Adaptive context control
+
+Adaptive context is opt-in per model profile. Add an `adaptive_context` object to a model:
+
+```json
+{
+  "adaptive_context": {
+    "enabled": true,
+    "adapt_explicit_requests": true,
+    "step_tokens": 256,
+    "max_downshift_fraction": 0.75,
+    "memory_margin_mb": 512,
+    "history_limit": 10
+  }
+}
+```
+
+Before launching a worker, MEI-QX checks current available RAM and configured model weights, runtime overhead, KV-cache rate, and reserve. If the requested context does not fit, it tries smaller context windows in configured steps. It never increases the requested/default context, exceeds `max_context_tokens`, or goes below `min_context_tokens`. If even the lowest permitted context does not fit, the normal memory preflight rejects the launch.
+
+After successful executions, MEI-QX stores the selected context and measured process-tree peak RSS. Future plans use the largest recent measured peak for the same model-profile fingerprint and estimate how KV-cache usage changes with context. A changed model path, quantization, backend, or memory estimate produces a different fingerprint and therefore does not reuse old measurements. The additional `memory_margin_mb` is applied to measured peaks.
+
+By default, explicitly requested context sizes are preserved. Set `adapt_explicit_requests` to `true` only when automatic downshifting of explicit task/workflow context values is acceptable. The coordinator example enables this setting so workflow stages can adapt to device headroom.
+
+Preview a plan without starting a worker or model:
+
+```bash
+meiqx --config meiqx.coordinator.json context-plan --model coder
+meiqx --config meiqx.coordinator.json context-plan --model coder --context-tokens 4096
+```
+
+The command reports requested and selected context, current RAM, estimated requirement, history samples, and the reason for any downshift. The first run has no measured history and relies on configured estimates. Measurements remain approximate: process-tree RSS can double-count shared pages and miss short spikes. Adaptive planning is a conservative preflight aid, not a hard memory limit or a guarantee against Android's low-memory killer. MEI-QX does not automatically retry a worker that was killed or crashed; that requires a separately verified, backend-specific recovery signal.
 
 ## llama.cpp backend
 
@@ -144,7 +176,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 
 - Automatic recovery/resumption of interrupted multi-stage workflows.
 - Benchmark-calibrated specialist model recommendations and quality evaluation.
-- Automatic context reduction/retry based on measured peak memory.
+- Automatic retry after confirmed recoverable memory failures (not Android low-memory kills).
 - Persistent single-model server residency for faster switching (current workers load and unload per stage).
 - Model download/cache manager and LoRA/QLoRA training pipeline.
 - Verified Android/Termux deployment and on-device benchmarks.
@@ -154,7 +186,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 1. Sequential scheduler, llama.cpp CPU inference, and strict one-worker execution — implemented and real-model CI-tested.
 2. Allow-listed coordinator and sequential coding, research, math, and design workflows — implemented and real two-stage CI-tested.
 3. Runtime process-tree memory telemetry and SQLite metrics history — implemented; real-model telemetry assertion is in CI.
-4. Adaptive context sizing, measured-memory retry policies, and persistent model lifecycle management.
+4. Opt-in measured-memory context downshifting — implemented; safe recoverable-failure retry and persistent model lifecycle are still pending.
 5. Specialist benchmarking, model registry, and quality evaluation.
 6. Dataset curation and adapter fine-tuning where suitable compute exists.
 7. Android/Termux + external SSD deployment and real-device testing.
