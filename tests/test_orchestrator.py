@@ -157,6 +157,8 @@ class OrchestratorTests(unittest.TestCase):
             ["coordinator-router", "coder", "reviewer"],
         )
         self.assertTrue(all(step["status"] == "completed" for step in detail["steps"]))
+        self.assertTrue(all(step["metrics"] is not None for step in detail["steps"]))
+        self.assertTrue(all(step["metrics"]["memory_samples"] > 0 for step in detail["steps"]))
         self.assertFalse(self.marker.exists())
 
     def test_router_cannot_select_a_workflow_outside_allowlist(self):
