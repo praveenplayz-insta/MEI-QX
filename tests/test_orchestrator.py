@@ -159,6 +159,21 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual([s["model"] for s in detail["steps"]], ["coder", "reviewer"])
         self.assertFalse(self.marker.exists())
 
+    def test_oversized_stage_output_fails_and_is_recorded(self):
+        limited_config = dict(self.config)
+        limited_config["max_pipeline_output_bytes"] = 1
+        limited_scheduler = Scheduler(limited_config)
+        try:
+            orchestrator = Orchestrator(limited_scheduler)
+            with patch("meiqx.scheduler.require_memory", return_value=4096):
+                with self.assertRaises(PipelineExecutionError) as raised:
+                    orchestrator.run_workflow("coding-review", "produce output")
+            detail = limited_scheduler.store.pipeline_detail(raised.exception.run_id)
+            self.assertEqual(detail["status"], "failed")
+            self.assertEqual(detail["steps"][0]["status"], "failed")
+        finally:
+            limited_scheduler.close()
+
     def test_duplicate_run_id_does_not_corrupt_existing_completed_run(self):
         with patch("meiqx.scheduler.require_memory", return_value=4096):
             first = self.orchestrator.run_workflow(
