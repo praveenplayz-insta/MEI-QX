@@ -278,8 +278,16 @@ class Orchestrator:
                     ) from exc
                 if not isinstance(route, dict):
                     raise ValueError("Coordinator output must be a JSON object")
-                selected = route.get("workflow")
-                routed_task = route.get("task", payload)
+                if set(route) != {"workflow", "task"}:
+                    raise ValueError(
+                        "Coordinator JSON must contain exactly workflow and task fields"
+                    )
+                selected = route["workflow"]
+                routed_task = route["task"]
+                if not isinstance(selected, str) or not selected:
+                    raise ValueError("Coordinator workflow must be a non-empty string")
+                if not isinstance(routed_task, str) or not routed_task.strip():
+                    raise ValueError("Coordinator task must be a non-empty string")
                 if selected not in allowed:
                     raise ValueError(
                         f"Coordinator selected disallowed workflow: {selected}"
