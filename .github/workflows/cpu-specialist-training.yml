@@ -1,0 +1,202 @@
+name: MEI-QX resumable CPU specialist training
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_examples:
+        description: "Maximum curated Python examples (start with 1000)"
+        required: true
+        default: "1000"
+        type: string
+      epochs:
+        description: "Number of passes over the training set"
+        required: true
+        default: "1"
+        type: string
+      time_budget_minutes:
+        description: "Training time per job before saving a resumable checkpoint (max 300)"
+        required: true
+        default: "240"
+        type: string
+      resume_run_id:
+        description: "Previous run ID for automatic continuation (leave blank for a new training)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: meiqx-cpu-specialist-training
+  cancel-in-progress: false
+
+jobs:
+  train-coding-specialist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf-cache
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+    steps:
+      - name: Check out MEI-QX
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Restore Hugging Face model cache
+        uses: actions/cache@v4
+        with:
+          path: .hf-cache
+          key: meiqx-qwen25-coder-05b-cpu-v1
+
+      - name: Install CPU training dependencies
+        run: python -m pip install -e ".[training-cpu]"
+
+      - name: Restore previous training state
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: meiqx-cpu-training-state
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run_id }}
+          path: training_state
+
+      - name: Prepare the curated dataset and CPU training config
+        if: ${{ inputs.resume_run_id == '' }}
+        env:
+          MAX_EXAMPLES: ${{ inputs.max_examples }}
+          EPOCHS: ${{ inputs.epochs }}
+          TIME_BUDGET: ${{ inputs.time_budget_minutes }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          values = {
+              "MAX_EXAMPLES": int(os.environ["MAX_EXAMPLES"]),
+              "EPOCHS": float(os.environ["EPOCHS"]),
+              "TIME_BUDGET": int(os.environ["TIME_BUDGET"]),
+          }
+          if not 50 <= values["MAX_EXAMPLES"] <= 20000:
+              raise SystemExit("MAX_EXAMPLES must be between 50 and 20000")
+          if not 0 < values["EPOCHS"] <= 5:
+              raise SystemExit("EPOCHS must be greater than 0 and no more than 5")
+          if not 30 <= values["TIME_BUDGET"] <= 300:
+              raise SystemExit("TIME_BUDGET must be between 30 and 300 minutes")
+          Path("training_state").mkdir(parents=True, exist_ok=True)
+          print("Validated workflow settings:", values)
+          PY
+          meiqx-dataset prepare-python \
+            --output training_state/dataset.jsonl \
+            --max-examples "${MAX_EXAMPLES}" \
+            --max-scan 500000 \
+            --revision main \
+            --seed 42
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          state = Path("training_state").resolve()
+          config = json.loads(Path("training/configs/coding-t4.example.json").read_text())
+          config.update({
+              "base_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+              "role": "coding",
+              "dataset_path": str(state / "dataset.jsonl"),
+              "output_dir": str(state / "output"),
+              "lock_file": str(state / "meiqx-runtime.lock"),
+              "training_method": "lora_cpu",
+              "load_in_4bit": False,
+              "max_seq_length": 256,
+              "num_train_epochs": float(os.environ["EPOCHS"]),
+              "learning_rate": 0.0001,
+              "per_device_train_batch_size": 1,
+              "gradient_accumulation_steps": 1,
+              "lora_r": 8,
+              "lora_alpha": 16,
+              "lora_dropout": 0.05,
+              "max_eval_samples": 16,
+              "max_new_tokens": 64,
+              "cpu_num_threads": 4,
+              "gradient_checkpointing": True,
+              "save_strategy": "steps",
+              "save_steps": 50,
+              "time_budget_minutes": int(os.environ["TIME_BUDGET"]),
+              "resume_from_checkpoint": "auto",
+          })
+          config_path = state / "config.json"
+          config_path.write_text(json.dumps(config, indent=2) + "\n")
+          print("Created CPU training config:", config_path)
+          print("Model:", config["base_model"])
+          print("Dataset:", config["dataset_path"])
+          print("Epochs:", config["num_train_epochs"])
+          PY
+
+      - name: Validate exact dataset and configuration
+        run: |
+          set -euo pipefail
+          test -s training_state/dataset.jsonl
+          test -s training_state/config.json
+          meiqx-train validate --config training_state/config.json
+          meiqx-train run --config training_state/config.json --dry-run
+
+      - name: Train or resume the coding specialist
+        id: train
+        run: |
+          set -euo pipefail
+          meiqx-train run --config training_state/config.json
+
+      - name: Read training progress
+        id: progress
+        if: ${{ always() && hashFiles('training_state/output/training_report.json') != '' }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          report = json.loads(Path("training_state/output/training_report.json").read_text())
+          print("complete=" + ("true" if report.get("status") == "training_completed" else "false"))
+          print("global_step=" + str(report.get("training", {}).get("global_step", 0)))
+          print("planned_steps=" + str(report.get("training", {}).get("planned_steps", 0)))
+          print("status=" + str(report.get("status", "unknown")))
+          PY
+          cat training_state/output/training_report.json
+
+      - name: Upload dataset, config, adapter, and resumable checkpoint
+        if: ${{ always() && hashFiles('training_state/**') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: meiqx-cpu-training-state
+          path: training_state/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Automatically continue from the saved checkpoint
+        if: ${{ success() && steps.progress.outputs.complete == 'false' && steps.progress.outputs.status == 'checkpoint_saved_resume_available' }}
+        uses: actions/github-script@v7
+        env:
+          MAX_EXAMPLES: ${{ inputs.max_examples }}
+          EPOCHS: ${{ inputs.epochs }}
+          TIME_BUDGET: ${{ inputs.time_budget_minutes }}
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "cpu-specialist-training.yml",
+              ref: "main",
+              inputs: {
+                max_examples: process.env.MAX_EXAMPLES,
+                epochs: process.env.EPOCHS,
+                time_budget_minutes: process.env.TIME_BUDGET,
+                resume_run_id: String(context.runId)
+              }
+            });
+            core.notice("Training is not complete yet. A continuation run has been queued from this run's checkpoint artifact.");
