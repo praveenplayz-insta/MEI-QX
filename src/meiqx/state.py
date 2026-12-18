@@ -148,6 +148,35 @@ class TaskStore:
         ]
         return {"counts": counts, "total": sum(counts.values()), "recent": recent}
 
+    def recent_model_metrics(self, model, profile_fingerprint, limit=10):
+        """Return recent successful measurements for one exact model profile."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        rows = self.db.execute(
+            """
+            SELECT metrics, updated FROM (
+                SELECT metrics, updated FROM tasks
+                WHERE model=? AND status='completed' AND metrics IS NOT NULL
+                UNION ALL
+                SELECT metrics, updated FROM pipeline_steps
+                WHERE model=? AND status='completed' AND metrics IS NOT NULL
+            )
+            ORDER BY updated DESC LIMIT ?
+            """,
+            (model, model, limit * 3),
+        ).fetchall()
+        history = []
+        for raw_metrics, _updated in rows:
+            metrics = self._load(raw_metrics)
+            if (
+                isinstance(metrics, dict)
+                and metrics.get("model_profile_fingerprint") == profile_fingerprint
+            ):
+                history.append(metrics)
+                if len(history) >= limit:
+                    break
+        return history
+
     def create_pipeline(self, run_id, workflow, input_payload):
         now = time.time()
         self.db.execute(
