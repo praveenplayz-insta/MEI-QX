@@ -17,4 +17,34 @@ class TaskStore:
         self.db.execute("UPDATE tasks SET status=?,result=?,error=?,updated=? WHERE id=?",(status,json.dumps(result) if result is not None else None,error,time.time(),task_id)); self.db.commit()
     def recover_interrupted(self):
         self.db.execute("UPDATE tasks SET status='queued',updated=? WHERE status='running'",(time.time(),)); self.db.commit()
+    def summary(self, limit=10):
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+            raise ValueError("limit must be a non-negative integer")
+        counts = {name: 0 for name in ("queued", "running", "completed", "failed")}
+        for status, count in self.db.execute(
+            "SELECT status, COUNT(*) FROM tasks GROUP BY status"
+        ).fetchall():
+            counts[status] = count
+        rows = self.db.execute(
+            "SELECT id, model, status, created, updated, error "
+            "FROM tasks ORDER BY created DESC, rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        recent = [
+            {
+                "id": row[0],
+                "model": row[1],
+                "status": row[2],
+                "created": row[3],
+                "updated": row[4],
+                "error": row[5],
+            }
+            for row in rows
+        ]
+        return {
+            "counts": counts,
+            "total": sum(counts.values()),
+            "recent": recent,
+        }
+
     def close(self): self.db.close()
