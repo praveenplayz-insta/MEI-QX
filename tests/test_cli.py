@@ -27,8 +27,50 @@ class CliTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command in ("workflow", "coordinate", "workflows", "pipeline-status", "benchmark"):
+        for command in ("workflow", "coordinate", "workflows", "pipeline-status", "benchmark", "catalog", "recommend"):
             self.assertIn(command, result.stdout)
+
+
+    def test_catalog_command_reads_example_profiles_without_loading_models(self):
+        config = ROOT / "meiqx.coordinator.example.json"
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "meiqx.cli", "--config", str(config), "catalog"
+            ],
+            cwd=ROOT,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["model_count"], 7)
+        self.assertTrue(all(item["valid"] for item in report["models"]))
+        self.assertIn("no model files", report["note"])
+
+    def test_recommend_command_uses_explicit_memory_budget(self):
+        config = ROOT / "meiqx.coordinator.example.json"
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "meiqx.cli", "--config", str(config),
+                "recommend", "--role", "coding",
+                "--available-memory-mb", "100000", "--eligible-only",
+            ],
+            cwd=ROOT,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["memory_source"], "command_line_override")
+        self.assertEqual(report["eligible_count"], 1)
+        self.assertEqual(report["models"][0]["model"], "coder")
+        self.assertTrue(report["models"][0]["eligible"])
 
     def test_workflows_command_reads_example_config(self):
         config = ROOT / "meiqx.coordinator.example.json"
