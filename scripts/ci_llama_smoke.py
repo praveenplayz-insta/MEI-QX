@@ -1,0 +1,60 @@
+"""Real llama.cpp end-to-end smoke test for GitHub Actions."""
+import json
+import os
+import tempfile
+from pathlib import Path
+from meiqx.scheduler import Scheduler
+
+model_path = os.environ["MEIQX_GGUF_PATH"]
+llama_server = os.environ["MEIQX_LLAMA_SERVER"]
+with tempfile.TemporaryDirectory() as temp:
+    config = {
+        "database": str(Path(temp) / "tasks.sqlite3"),
+        "lock_file": str(Path(temp) / "scheduler.lock"),
+        "min_free_mb": 1200,
+        "timeout_seconds": 900,
+        "models": {
+            "tinyllama-ci": {
+                "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+                "backend": "llama.cpp",
+                "llama_server": llama_server,
+                "model_path": model_path,
+                "default_context_tokens": 1024,
+                "max_context_tokens": 2048,
+                "model_weights_mb": 750,
+                "runtime_overhead_mb": 500,
+                "kv_cache_mb_per_1k_tokens": 32,
+                "memory_reserve_mb": 512,
+                "gpu_layers": 0,
+                "threads": 2,
+                "startup_timeout_seconds": 180,
+                "api_timeout_seconds": 600,
+                "timeout_seconds": 900
+            }
+        }
+    }
+    scheduler = Scheduler(config)
+    try:
+        task_id = scheduler.submit(
+            "tinyllama-ci",
+            "Reply with exactly the words: MEI-QX integration works.",
+            context_tokens=1024
+        )
+        processed = scheduler.run(max_tasks=1)
+        row = scheduler.store.db.execute(
+            "SELECT status,result,error FROM tasks WHERE id=?", (task_id,)
+        ).fetchone()
+        print(json.dumps({
+            "processed": processed,
+            "status": row[0],
+            "result": json.loads(row[1]) if row[1] else None,
+            "error": row[2]
+        }, indent=2))
+        if processed != 1 or row[0] != "completed":
+            raise SystemExit(f"MEI-QX task did not complete: {row[2]}")
+        result = json.loads(row[1])
+        if not result.get("text", "").strip():
+            raise SystemExit("Model returned an empty response")
+        print("REAL LLAMA.CPP END-TO-END TEST PASSED")
+    finally:
+        scheduler.close()
