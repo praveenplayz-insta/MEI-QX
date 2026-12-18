@@ -9,7 +9,7 @@ A local-first AI orchestration foundation for resource-constrained devices. Its 
 - SQLite task queue with persistent task results and restart recovery.
 - Cross-process OS lock around the complete queue-drain operation.
 - Sequential worker subprocess lifecycle; a worker must exit before the next task starts.
-- Available-memory preflight before launching a worker.
+- Available-memory preflight before launching a worker; Linux detection respects cgroup v1/v2 limits as well as host MemAvailable.
 - Per-model context limits and configurable KV-cache memory estimates.
 - Worker timeout, process-group cleanup, and strict JSON output validation.
 - llama.cpp backend that starts one local `llama-server`, performs chat completion, and shuts it down before returning.
@@ -32,7 +32,7 @@ Each model profile can define:
 
 Each task can request a context size with `--context-tokens`; MEI-QX rejects values outside that profile's configured range. A preflight estimate includes model weights, runtime overhead, KV cache, and reserve. If the estimate fields are missing, MEI-QX falls back to `min_free_mb`.
 
-These values must be calibrated for the exact model, quantization, context, backend, and device. The check is **not** a guarantee of peak memory use. Larger context consumes additional KV-cache RAM, and a config value cannot increase a model's trained context capability. On a 6 GB Android phone, start with a small context and measure real peak memory before increasing it.
+These values must be calibrated for the exact model, quantization, context, backend, and device. On Linux, MEI-QX compares host MemAvailable with the remaining cgroup memory limit and uses the lower value. This helps prevent a container from being treated as if it can use all host RAM. The check is **not** a guarantee of peak memory use. Larger context consumes additional KV-cache RAM, and a config value cannot increase a model's trained context capability. On a 6 GB Android phone, start with a small context and measure real peak memory before increasing it.
 
 Example submission:
 
