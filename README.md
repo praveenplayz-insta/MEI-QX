@@ -87,7 +87,7 @@ MEI-QX supports explicit multi-stage workflows. Every workflow contains an order
 
 A configured coordinator model can choose a workflow, but it can select only names in `coordinator.allowed_workflows`. Its response must be strict JSON with `workflow` and `task` fields. If the response is invalid or selects a disallowed workflow, the pipeline fails safely without starting specialist stages. The coordinator is a model-based workflow router, not an unrestricted tool-using agent.
 
-Copy `meiqx.coordinator.example.json` and edit the three GGUF paths and memory estimates for your actual models. The values in that file are illustrative placeholders; they are not measured phone recommendations.
+Copy `meiqx.coordinator.example.json` and edit the seven GGUF paths and memory estimates for your actual router and specialist models. The values in that file are illustrative placeholders; they are not measured phone recommendations.
 
 Run a fixed workflow:
 
