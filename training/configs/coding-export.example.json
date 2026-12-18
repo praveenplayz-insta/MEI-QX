@@ -1,0 +1,16 @@
+{
+  "adapter_dir": "../../artifacts/training/coding-qlora-001/final_adapter",
+  "llama_cpp_dir": "../../third_party/llama.cpp",
+  "output_dir": "../../artifacts/export/coding-specialist-q4km",
+  "role": "coding",
+  "quantization": "Q4_K_M",
+  "runtime_overhead_mb": 768,
+  "memory_reserve_mb": 512,
+  "min_free_ram_gb": 10,
+  "default_context_tokens": 2048,
+  "threads": 4,
+  "gpu_layers": 0,
+  "timeout_seconds": 10800,
+  "keep_intermediates": false,
+  "llama_server": "llama-server"
+}

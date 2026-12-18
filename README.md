@@ -340,3 +340,16 @@ meiqx-train run --config training/configs/coding-t4.example.json
 ~~~
 
 The [Kaggle QLoRA notebook](notebooks/MEI-QX_Coding_QLoRA_Kaggle.ipynb) is the starter workflow for a T4 GPU. The committed ten-example dataset is only a pipeline smoke-test sample; replace it with a larger, licensed coding dataset before evaluating a real specialist. Training saves a LoRA adapter and before/after held-out metrics; it does not modify the base weights or upload anything to a model hub. See the training guide for limitations and deployment notes.
+
+
+### Export a trained specialist for llama.cpp
+
+The training workflow saves a PEFT adapter. To use it with MEI-QX's existing llama.cpp runtime, merge it into its base model, convert the merged model to GGUF, then quantize it. See training/README.md for the full tool setup and safeguards.
+
+~~~bash
+meiqx-export validate --config training/configs/coding-export.example.json
+meiqx-export run --config training/configs/coding-export.example.json --dry-run
+meiqx-export run --config training/configs/coding-export.example.json
+~~~
+
+The generated meiqx-model-profile.json matches the current llama.cpp worker schema and can be copied into the models section of your runtime config. The profile's overhead remains an estimate until measured. A Q4_K_M file is only a candidate for a 6 GB phone, not a fit guarantee; check available RAM, context requirements, and measured RSS on the actual Android device.

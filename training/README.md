@@ -1,86 +1,93 @@
-# MEI-QX specialist training
+# MEI-QX specialist training and GGUF export
 
-MEI-QX training is an optional companion to the lightweight runtime. The first trainer supports **one CUDA model at a time using 4-bit NF4 QLoRA**. It saves a LoRA adapter; it does not overwrite or retrain the base-model weights.
+MEI-QX provides an optional one-model-at-a-time 4-bit NF4 QLoRA training path and a CPU-based LoRA adapter export path for llama.cpp. The normal runtime remains lightweight; install the ML extra only in a suitable training/export environment.
 
-## What this milestone does
+## Train one specialist
 
-- Validates JSONL instruction/completion data before any model download.
-- Uses deterministic prompt-group train/validation splitting, or respects explicit JSONL splits.
-- Prevents identical prompts from leaking across the train and validation partitions.
-- Loads one Hugging Face causal language model on one visible CUDA GPU.
-- Uses 4-bit NF4 quantization, double quantization, LoRA adapters, and optional gradient checkpointing.
-- Evaluates the base model and fine-tuned adapter on the same held-out prompts using greedy generation and optional rubric checks.
-- Saves the adapter, tokenizer, training configuration, dataset hash, before/after metrics, and a training report locally.
-- Takes the same scheduler lock file used by MEI-QX inference, preventing a training run and a MEI-QX inference run from using the same device at the same time when both use the same lock path.
-- Does not push models or datasets to the Hugging Face Hub.
-
-This is a first usable training pipeline, not a claim that a small starter dataset produces a strong specialist. Training quality depends mainly on a clean, diverse, correctly labelled dataset and an independent evaluation set.
-
-## Install
-
-The normal pip install -e . runtime does not install machine-learning dependencies. On a CUDA-enabled Linux environment such as a Kaggle GPU notebook with Python 3.11 or newer. The current optional training stack uses PyTorch 2.6+, Transformers 5.x, PEFT 0.22+, Accelerate 1.16+, and bitsandbytes 0.50+. The bitsandbytes GPU matrix lists NVIDIA SM60+ as the minimum for 4-bit QLoRA and SM75+ as recommended; a Tesla T4 is in the recommended SM75 class.
+On a CUDA-enabled Linux environment such as a Kaggle GPU notebook with Python 3.11 or newer:
 
 ~~~bash
 pip install -e ".[training]"
 ~~~
 
-The Kaggle notebook in notebooks/MEI-QX_Coding_QLoRA_Kaggle.ipynb provides the first-run cells. Enable a GPU accelerator and internet access in the notebook settings so the selected base model can be downloaded.
+The current optional training stack uses PyTorch 2.6+, Transformers 5.x, PEFT 0.22+, Accelerate 1.16+, and bitsandbytes 0.50+. For 4-bit QLoRA, bitsandbytes documents NVIDIA SM60+ as the minimum compute capability and SM75+ as recommended; an NVIDIA T4 is SM75-class.
 
-## Dataset format
-
-Use UTF-8 JSON Lines: one JSON object per line. The recommended schema is:
+Use UTF-8 JSON Lines: one object per line. The recommended schema is:
 
 ~~~json
 {"id":"code-001","role":"coding","prompt":"Write a safe divide function.","completion":"def safe_divide(a, b):\n    if b == 0:\n        raise ValueError('b cannot be zero')\n    return a / b","checks":{"contains_all":["raise ValueError","return a / b"]}}
 ~~~
 
-The alternative instruction / input / output schema is accepted. If role is present it must match the role in the training config. Optional split values are train, validation, or test (test is treated as validation in this initial trainer). If every row provides a split, explicit partitions are used. Otherwise the trainer makes a deterministic split by prompt group. Repeated prompts are kept in the same partition to avoid leakage.
+The alternative instruction/input/output schema is accepted. Optional split values are train, validation, or test (test is treated as validation in this first trainer). If every row provides a split, explicit partitions are used. Otherwise, MEI-QX creates a deterministic split by prompt group. Repeated prompts stay together to avoid evaluation leakage.
 
-Optional checks can contain contains_all, contains_any, min_chars, max_chars, and case_sensitive. Examples without checks are evaluated by normalized exact match. These simple checks are only a quick signal; they do not replace code execution, hidden tests, human review, or a separate untouched test set.
+The committed coding-starter.jsonl has only ten tiny examples. It is a smoke-test fixture, **not a useful training corpus**. Replace it with a larger, diverse dataset you have permission to use. Keep private/unlicensed datasets and model weights out of GitHub.
 
-The committed coding-starter.jsonl contains only ten small examples to test data preparation. It is **not** a useful training corpus and should not be used to judge model improvement. Replace it with a larger dataset you have permission to use. Avoid committing private data, credentials, copyrighted data you are not licensed to use, large training corpora, or model weights to GitHub.
-
-## First coding specialist on a Kaggle T4
-
-The example config uses a small 1.5B coder model, 4-bit NF4, context length 1024, LoRA rank 16, micro-batch size 1, and gradient accumulation 8. Model loading uses the Transformers 5 `dtype` parameter. It is a conservative starting point for a 16 GB T4, not a guarantee for every model or dataset. Large prompt lengths, long completions, model architecture, and runtime versions all affect memory. The trainer checks the available GPU memory threshold before loading the base model.
-
-Review and edit training/configs/coding-t4.example.json. Set dataset_path to your own JSONL file and choose a fresh output_dir for every run.
-
-Run a dependency-free validation first:
+Validate before downloading a model:
 
 ~~~bash
 meiqx-train validate --config training/configs/coding-t4.example.json
-~~~
-
-Then print the complete plan without downloading or loading a model:
-
-~~~bash
 meiqx-train run --config training/configs/coding-t4.example.json --dry-run
 ~~~
 
-Start actual fine-tuning only on a CUDA GPU:
+Then run one real QLoRA training job on the CUDA GPU:
 
 ~~~bash
 meiqx-train run --config training/configs/coding-t4.example.json
 ~~~
 
-The output directory receives:
+The example config uses Qwen2.5-Coder-1.5B-Instruct, 4-bit NF4, context 1024, LoRA rank 16, batch size 1, and gradient accumulation 8. This is a conservative T4 starting point, not a guarantee. The trainer checks free VRAM before loading the model and takes the same scheduler lock used by MEI-QX inference when configured with the same lock path. A shared lock prevents training and inference from using the same device concurrently.
 
-- final_adapter/ — LoRA adapter weights and tokenizer files.
-- checkpoints/ — Trainer checkpoints, limited to the most recent two.
-- evaluation_before.json and evaluation_after.json — same held-out generation evaluation before and after training.
-- training_config_used.json — resolved settings used by the run.
-- training_report.json — dataset hash, hardware, training metrics, evaluation delta, and limitations.
+The output folder includes final_adapter/, checkpoints, evaluation_before.json, evaluation_after.json, training_config_used.json, and training_report.json. The adapter is not a standalone model and does not modify the base weights.
 
-The adapter is not a standalone model. For inference, load the same base model and attach the adapter with PEFT. Conversion/merging to GGUF for llama.cpp is a separate deployment step and is not performed by this trainer.
+## Export a trained adapter to GGUF
 
-## Safety and reproducibility notes
+The current phone runtime uses llama.cpp, which loads GGUF files. A PEFT LoRA adapter cannot be loaded directly by the existing llama.cpp worker. Export therefore merges the adapter back into the exact base model, converts the merged Hugging Face model to F16 GGUF, then quantizes that GGUF.
 
-- The trainer uses trust_remote_code=False; it does not execute custom model repository Python code.
-- It does not ask for or store a Hugging Face access token. Public models work without one; gated models require authentication to be configured securely in the environment by the user, not committed to the config.
-- It never uploads datasets, checkpoints, or adapters.
-- Existing non-empty output directories are rejected so a previous adapter is not silently overwritten.
-- Training and validation prompts are kept disjoint. A small dataset can still overfit and give misleading metrics.
-- Evaluation is greedy generation plus user-supplied simple checks. It is not a general intelligence score or an independent correctness guarantee.
-- The same lock_file path must be used by the trainer and MEI-QX runtime processes on the same device to enforce cross-process serial execution.
-- GitHub Actions run CPU-only unit tests and do not download base weights or perform real fine-tuning. The actual training job must be run in the CUDA notebook environment.
+The official llama.cpp process has two conversion stages: convert_hf_to_gguf.py followed by llama-quantize. The exporter runs those stages sequentially and does not keep the FP16 model resident in GPU memory.
+
+### Prepare llama.cpp tools
+
+Use a Linux environment with sufficient free system RAM. CPU export is memory-heavy: the default guard requires 10 GiB free RAM. The merge loads the base model in FP16 on CPU, so a small GPU is not a requirement for export.
+
+~~~bash
+git clone --depth 1 https://github.com/ggml-org/llama.cpp third_party/llama.cpp
+python -m pip install -r third_party/llama.cpp/requirements.txt
+python -m pip install --upgrade "transformers>=5.17,<6"
+cmake -S third_party/llama.cpp -B third_party/llama.cpp/build -DGGML_CUDA=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+cmake --build third_party/llama.cpp/build --config Release --target llama-quantize -j 2
+~~~
+
+Keep the same Python environment that has the training extra dependencies. The llama.cpp converter is a Python script in the cloned repository; the quantizer executable is built under build/bin/llama-quantize.
+
+### Validate and export
+
+Review training/configs/coding-export.example.json. The adapter path should point to the trained run's final_adapter/. The llama.cpp path should point to the clone. The output folder must be new or empty.
+
+~~~bash
+meiqx-export validate --config training/configs/coding-export.example.json
+meiqx-export run --config training/configs/coding-export.example.json --dry-run
+meiqx-export run --config training/configs/coding-export.example.json
+~~~
+
+Supported initial quantizations are Q4_K_M, Q5_K_M, Q6_K, and Q8_0. Start with Q4_K_M as a compact general-purpose phone candidate, then benchmark alternatives. Quantization reduces file size and RAM demand but can change output quality; do not assume any quantization is lossless.
+
+Export produces:
+
+- A quantized GGUF model.
+- meiqx-model-profile.json — a model profile matching the existing llama.cpp worker configuration.
+- model-manifest.json — base model, adapter hash, GGUF hash, size, quantization, and generated runtime profile.
+- export-report.json — concise export result.
+
+The generated profile estimates weight memory from the GGUF file size and computes FP16 KV-cache MB per 1K tokens from the base model architecture. Runtime overhead remains an explicit estimate until measured. Copy the profile's object into the models section of meiqx.coordinator.example.json, use the actual model_path on the device, and add the model's role. Do not let benchmark-calibrated routing prefer it until it passes the same role-specific benchmark suite as its alternatives on that device.
+
+A Q4_K_M file is not guaranteed to fit a 6 GB phone. Android memory available to apps is lower than installed RAM after the OS and other apps are included. Check MEI-QX memory preflight and real process-tree RSS on the actual phone; reduce context and test CPU/GPU layer settings before relying on it.
+
+## Safety and reproducibility
+
+- Training and export use trust_remote_code=False; they do not execute custom model repository Python code.
+- Only PEFT LoRA adapters with adapter_model.safetensors are accepted by the exporter.
+- No weights, adapters, datasets, checkpoints, or outputs are uploaded automatically.
+- Existing output directories are rejected to protect previously exported models.
+- The trainer uses deterministic greedy generation on the same held-out validation prompts before and after fine-tuning. These metrics are a narrow diagnostic, not a general intelligence score or correctness guarantee.
+- Small datasets can overfit. Evaluate on a separate untouched test set and inspect task-specific performance before accepting an adapter.
+- GitHub Actions run CPU unit tests only. They do not train or export full models. Real training/export still need to be run in the target GPU/host environment.
