@@ -47,10 +47,34 @@ class Orchestrator:
         for index, stage in enumerate(stages):
             if not isinstance(stage, dict):
                 raise ValueError(f"Workflow stage {index + 1} must be an object")
-            model = stage.get("model")
-            if not isinstance(model, str) or model not in self.scheduler.models:
+            has_fixed_model = "model" in stage
+            has_model_role = "model_role" in stage
+            if has_fixed_model == has_model_role:
+                raise ValueError(
+                    f"Workflow stage {index + 1} must define exactly one of model or model_role"
+                )
+            model = stage.get("model") if has_fixed_model else None
+            model_role = stage.get("model_role") if has_model_role else None
+            if has_fixed_model and (
+                not isinstance(model, str) or model not in self.scheduler.models
+            ):
                 raise ValueError(
                     f"Workflow stage {index + 1} references unknown model: {model}"
+                )
+            if has_model_role and (
+                not isinstance(model_role, str) or not model_role.strip()
+            ):
+                raise ValueError(
+                    f"Workflow stage {index + 1} has an invalid model_role"
+                )
+            context_tokens = stage.get("context_tokens")
+            if context_tokens is not None and (
+                not isinstance(context_tokens, int)
+                or isinstance(context_tokens, bool)
+                or context_tokens <= 0
+            ):
+                raise ValueError(
+                    f"Workflow stage {index + 1} context_tokens must be a positive integer"
                 )
             name = stage.get("name", f"stage-{index + 1}")
             system_prompt = stage.get(
@@ -65,8 +89,9 @@ class Orchestrator:
                 {
                     "name": name,
                     "model": model,
+                    "model_role": model_role,
                     "system_prompt": system_prompt,
-                    "context_tokens": stage.get("context_tokens"),
+                    "context_tokens": context_tokens,
                     "temperature": stage.get("temperature", 0.2),
                     "max_tokens": stage.get("max_tokens"),
                 }
@@ -99,7 +124,8 @@ class Orchestrator:
         return request
 
     def _execute_step(
-        self, run_id, step_index, name, model, request, context_tokens=None
+        self, run_id, step_index, name, model, request, context_tokens=None,
+        selection=None,
     ):
         step_id = f"{run_id}:{step_index:02d}"
         self.store.create_pipeline_step(
@@ -126,13 +152,20 @@ class Orchestrator:
                     f"{self.max_output_bytes} bytes"
                 )
         except Exception as exc:
+            failure_metrics = self.scheduler.last_execution_metrics
+            if selection is not None:
+                failure_metrics = dict(failure_metrics or {})
+                failure_metrics["model_selection"] = selection
             self.store.set_pipeline_step(
                 step_id,
                 "failed",
                 error=f"{type(exc).__name__}: {exc}",
-                metrics=self.scheduler.last_execution_metrics,
+                metrics=failure_metrics,
             )
             raise
+        if selection is not None:
+            metrics = dict(metrics or {})
+            metrics["model_selection"] = selection
         self.store.set_pipeline_step(
             step_id, "completed", result=result, metrics=metrics
         )
@@ -144,13 +177,21 @@ class Orchestrator:
         previous_output = None
         for offset, stage in enumerate(stages):
             request = self._stage_request(stage, original_input, previous_output)
+            model = stage["model"]
+            selection = None
+            if stage["model_role"] is not None:
+                selection = self.scheduler.select_model_for_role(
+                    stage["model_role"], stage["context_tokens"]
+                )
+                model = selection["model"]
             result = self._execute_step(
                 run_id,
                 start_index + offset,
                 stage["name"],
-                stage["model"],
+                model,
                 request,
                 stage["context_tokens"],
+                selection=selection,
             )
             previous_output = result
         return previous_output

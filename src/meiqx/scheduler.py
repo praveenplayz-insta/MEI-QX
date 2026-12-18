@@ -4,16 +4,49 @@ import json
 import math
 import os
 import signal
+import shutil
 import subprocess
 import time
 import uuid
 from pathlib import Path
 
 from .adaptive import model_profile_fingerprint, plan_context_tokens
+from .catalog import recommend_models
 from .locking import scheduler_lock
 from .memory import available_memory_mb, require_memory
 from .state import TaskStore
 from .telemetry import RuntimeSampler
+
+
+def _executable_available(value):
+    if not isinstance(value, str) or not value:
+        return False
+    expanded = os.path.expanduser(value)
+    if os.path.isabs(expanded) or os.sep in expanded:
+        path = Path(expanded)
+        return path.is_file() and (os.name == "nt" or os.access(path, os.X_OK))
+    return shutil.which(expanded) is not None
+
+
+def _profile_runtime_issue(spec):
+    """Return why a configured worker cannot currently be launched, if any."""
+    command = spec.get("command")
+    if (
+        not isinstance(command, list)
+        or not command
+        or not all(isinstance(item, str) for item in command)
+        or not _executable_available(command[0])
+    ):
+        return "worker command or executable is unavailable"
+
+    if spec.get("backend") == "llama.cpp":
+        server = spec.get("llama_server", "llama-server")
+        if not _executable_available(server):
+            return "llama-server executable is unavailable"
+        model_path = spec.get("model_path")
+        if not isinstance(model_path, str) or not Path(model_path).expanduser().is_file():
+            return "GGUF model file is unavailable"
+    return None
 
 
 def _stop_worker(process):
@@ -175,6 +208,55 @@ class Scheduler:
             fallback_min_free_mb=self.min_free_mb,
             history=history,
         )
+
+    def select_model_for_role(self, role, context_tokens=None):
+        """Select the lowest-memory eligible model for a specialist role.
+
+        This is called between workflow stages while the orchestration lock is
+        held. It checks current free RAM and configured model estimates, and
+        fails closed when eligibility cannot be established.
+        """
+        report = recommend_models(
+            self.models,
+            role=role,
+            available_memory_mb=available_memory_mb(),
+            context_tokens=context_tokens,
+            fallback_min_free_mb=self.min_free_mb,
+            include_ineligible=True,
+        )
+        eligible = []
+        runtime_blocked = []
+        for item in report["models"]:
+            if not item["eligible"]:
+                continue
+            issue = _profile_runtime_issue(self.models[item["model"]])
+            if issue is not None:
+                runtime_blocked.append(f'{item["model"]}: {issue}')
+                continue
+            eligible.append(item)
+
+        if not eligible:
+            reasons = []
+            for item in report["models"]:
+                if item.get("role_match") or item.get("status") == "memory_unknown":
+                    reason = "; ".join(item.get("reasons", []))
+                    reasons.append(f'{item["model"]} ({item["status"]}): {reason}')
+            reasons.extend(runtime_blocked)
+            detail = " | ".join(reasons[:5]) or "no configured model declares this role"
+            raise MemoryError(
+                f"No verified runnable model for role {role!r}: {detail}"
+            )
+
+        selected = eligible[0]
+        return {
+            "model": selected["model"],
+            "role": role,
+            "context_tokens": selected["context_tokens"],
+            "estimated_required_mb": selected["estimated_required_mb"],
+            "available_memory_mb": selected["available_memory_mb"],
+            "selection_policy": "lowest_estimated_memory_among_eligible",
+            "reason": "role matched and configured memory estimate fits current available RAM",
+        }
 
     def _execute_worker(self, task, sampler, context_info=None):
         # Capture the pre-load memory baseline, including tasks rejected by
