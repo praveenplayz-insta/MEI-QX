@@ -62,10 +62,10 @@ class MemoryTests(unittest.TestCase):
             (child / "memory.current").write_text(str(1024 * 1024 * 1024))
 
             cgroup_file = root / "proc-cgroup"
-            cgroup_file.write_text("0::/tenant/job\\n")
+            cgroup_file.write_text("0::/tenant/job\n")
             mountinfo_file = root / "mountinfo"
             mountinfo_file.write_text(
-                f"29 23 0:26 / {mount} rw,nosuid,nodev - cgroup2 cgroup rw\\n"
+                f"29 23 0:26 / {mount} rw,nosuid,nodev - cgroup2 cgroup rw\n"
             )
 
             self.assertEqual(
