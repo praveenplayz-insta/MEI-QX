@@ -168,6 +168,39 @@ class TrainingConfigTests(unittest.TestCase):
         self.assertEqual(config["gradient_accumulation_steps"], 8)
         self.assertEqual(config["max_seq_length"], 1024)
 
+    def test_cpu_lora_config_is_valid_and_preflight_does_not_require_cuda(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = [
+                {"id": "a", "role": "coding", "prompt": "write a", "completion": "answer a", "split": "train"},
+                {"id": "b", "role": "coding", "prompt": "write b", "completion": "answer b", "split": "validation"},
+            ]
+            dataset = _write_jsonl(root / "data.jsonl", rows)
+            config = {
+                **self._config(),
+                "dataset_path": dataset.name,
+                "output_dir": "cpu-adapter",
+                "training_method": "lora_cpu",
+                "load_in_4bit": False,
+                "cpu_num_threads": 2,
+            }
+            config_path = root / "train.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            prepared = prepare_training_run(config_path)
+            report = dry_run_report(prepared)
+        self.assertEqual(report["training"]["method"], "LoRA (full-precision CPU)")
+        self.assertFalse(report["execution"]["requires_cuda_gpu"])
+        self.assertEqual(report["execution"]["device"], "cpu")
+        self.assertEqual(report["execution"]["cpu_threads"], 2)
+
+    def test_cpu_lora_rejects_4bit_quantization(self):
+        with self.assertRaisesRegex(ValueError, "CPU LoRA requires load_in_4bit=false"):
+            validate_training_config({
+                **self._config(),
+                "training_method": "lora_cpu",
+                "load_in_4bit": True,
+            })
+
     def test_rejects_unknown_keys_and_invalid_qlora_settings(self):
         with self.assertRaisesRegex(ValueError, "Unsupported training config keys"):
             validate_training_config({**self._config(), "trust_remote_code": True})

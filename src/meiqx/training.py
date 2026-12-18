@@ -246,6 +246,8 @@ _DEFAULTS = {
     "max_eval_samples": 32,
     "max_new_tokens": 128,
     "min_gpu_memory_gb": 10.0,
+    "training_method": "qlora",
+    "cpu_num_threads": 4,
     "lock_file": "data/scheduler.lock",
 }
 
@@ -261,6 +263,7 @@ def validate_training_config(raw):
         "lora_r", "lora_alpha", "lora_dropout", "lora_target_modules",
         "load_in_4bit", "gradient_checkpointing", "max_eval_samples",
         "max_new_tokens", "min_gpu_memory_gb", "lock_file",
+        "training_method", "cpu_num_threads",
     }
     unknown = set(raw) - allowed
     if unknown:
@@ -298,6 +301,7 @@ def validate_training_config(raw):
         ("lora_alpha", 512),
         ("max_eval_samples", 500),
         ("max_new_tokens", 2048),
+        ("cpu_num_threads", 128),
     ):
         config[key] = _positive_int(key, config[key], maximum)
     if config["max_new_tokens"] >= config["max_seq_length"] - 32:
@@ -315,8 +319,12 @@ def validate_training_config(raw):
         or len(set(modules)) != len(modules)
     ):
         raise ValueError("lora_target_modules must be a non-empty list of unique module names")
-    if config["load_in_4bit"] is not True:
-        raise ValueError("This first MEI-QX trainer supports 4-bit QLoRA only; load_in_4bit must be true")
+    if config["training_method"] not in {"qlora", "lora_cpu"}:
+        raise ValueError("training_method must be 'qlora' or 'lora_cpu'")
+    if config["training_method"] == "qlora" and config["load_in_4bit"] is not True:
+        raise ValueError("This trainer supports 4-bit QLoRA only: QLoRA requires load_in_4bit=true")
+    if config["training_method"] == "lora_cpu" and config["load_in_4bit"] is not False:
+        raise ValueError("CPU LoRA requires load_in_4bit=false; bitsandbytes quantization is not used on CPU")
     if not isinstance(config["gradient_checkpointing"], bool):
         raise ValueError("gradient_checkpointing must be a boolean")
     return config
@@ -357,14 +365,15 @@ def dry_run_report(prepared):
     """Produce a preflight report without downloading or loading a model."""
     config = prepared["config"]
     manifest = prepared["dataset_manifest"]
+    cpu_mode = config["training_method"] == "lora_cpu"
     return {
         "status": "preflight_passed",
         "model": config["base_model"],
         "role": config["role"],
         "dataset": manifest,
         "training": {
-            "method": "QLoRA",
-            "quantization": "4-bit NF4 with double quantization",
+            "method": "LoRA (full-precision CPU)" if cpu_mode else "QLoRA",
+            "quantization": "none; base weights loaded in float32" if cpu_mode else "4-bit NF4 with double quantization",
             "max_seq_length": config["max_seq_length"],
             "epochs": config["num_train_epochs"],
             "learning_rate": config["learning_rate"],
@@ -382,10 +391,20 @@ def dry_run_report(prepared):
             "models_loaded_at_once": 1,
             "parallel_training_models": False,
             "automatic_hub_upload": False,
-            "requires_cuda_gpu": True,
+            "requires_cuda_gpu": not cpu_mode,
             "requires_optional_training_dependencies": True,
+            "device": "cpu" if cpu_mode else "cuda",
+            "cpu_threads": config["cpu_num_threads"] if cpu_mode else None,
             "lock_file": config["lock_file"],
         },
-        "warnings": manifest["warnings"],
-        "next_action": "Run meiqx-train run --config CONFIG on a CUDA GPU after reviewing the dataset and model license.",
+        "warnings": manifest["warnings"] + (
+            ["CPU LoRA is substantially slower than GPU QLoRA; this small starter run is a smoke test, not a quality claim."]
+            if cpu_mode else []
+        ),
+        "next_action": (
+            "Run meiqx-train run --config CONFIG on CPU. This trains one LoRA adapter in float32."
+            if cpu_mode else
+            "Run meiqx-train run --config CONFIG on a CUDA GPU after reviewing the dataset and model license."
+        ),
     }
+

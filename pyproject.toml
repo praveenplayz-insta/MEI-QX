@@ -11,6 +11,15 @@ requires-python = ">=3.10"
 license = "MIT"
 
 [project.optional-dependencies]
+# CPU LoRA training does not need bitsandbytes or CUDA.
+training-cpu = [
+    "torch>=2.6; python_version >= '3.11'",
+    "transformers>=5.17,<6; python_version >= '3.11'",
+    "peft>=0.22,<1; python_version >= '3.11'",
+    "accelerate>=1.16; python_version >= '3.11'",
+    "safetensors>=0.4; python_version >= '3.11'",
+    "datasets>=4.8,<6; python_version >= '3.11'",
+]
 # The optional GPU training stack currently requires Python 3.11+.
 # Markers keep the lightweight runtime installable on Python 3.10.
 training = [
