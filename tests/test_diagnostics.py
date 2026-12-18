@@ -55,6 +55,23 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(model["model_file_found"])
         self.assertFalse(model["ready"])
 
+    def test_doctor_does_not_mark_unknown_ram_as_ready(self):
+        config = {
+            "models": {
+                "echo": {
+                    "command": [sys.executable, "-c", "pass"],
+                    "default_context_tokens": 512,
+                    "max_context_tokens": 1024,
+                }
+            }
+        }
+        with patch("meiqx.diagnostics.available_memory_mb", return_value=None):
+            report = doctor(config)
+        model = report["models"][0]
+        self.assertIsNone(model["memory_fit"])
+        self.assertFalse(model["ready"])
+        self.assertTrue(any("unverified" in issue for issue in model["issues"]))
+
     def test_model_profiles_returns_invalid_context_errors(self):
         profiles = model_profiles({
             "models": {
