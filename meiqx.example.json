@@ -3,5 +3,13 @@
   "lock_file": "data/scheduler.lock",
   "min_free_mb": 900,
   "timeout_seconds": 600,
-  "models": {"demo": {"command": ["python", "examples/echo_worker.py"], "min_free_mb": 900, "timeout_seconds": 30}}
+  "models": {
+    "demo": {
+      "command": ["python", "examples/echo_worker.py"],
+      "min_free_mb": 900,
+      "timeout_seconds": 30,
+      "default_context_tokens": 2048,
+      "max_context_tokens": 2048
+    }
+  }
 }
