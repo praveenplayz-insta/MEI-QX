@@ -301,6 +301,8 @@ def calibrate_candidates(
         "calibrated_candidate_count": len(calibrated),
         "minimum_scored_samples": minimum_scored_samples,
         "history_limit": history_limit,
+        "ranking": [],
+        "recommended_model": None,
         "ranking_basis": (
             "Weighted rubric score on one identical benchmark suite, execution "
             "environment, quantization, backend settings, and context. This is "
