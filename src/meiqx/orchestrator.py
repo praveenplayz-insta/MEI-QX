@@ -114,7 +114,9 @@ class Orchestrator:
             },
         }
         try:
+            self.scheduler.last_execution_metrics = None
             result = self.scheduler._execute(task)
+            metrics = self.scheduler.last_execution_metrics
             result_size = len(
                 json.dumps(result, ensure_ascii=False).encode("utf-8")
             )
@@ -125,10 +127,15 @@ class Orchestrator:
                 )
         except Exception as exc:
             self.store.set_pipeline_step(
-                step_id, "failed", error=f"{type(exc).__name__}: {exc}"
+                step_id,
+                "failed",
+                error=f"{type(exc).__name__}: {exc}",
+                metrics=self.scheduler.last_execution_metrics,
             )
             raise
-        self.store.set_pipeline_step(step_id, "completed", result=result)
+        self.store.set_pipeline_step(
+            step_id, "completed", result=result, metrics=metrics
+        )
         return result
 
     def _run_validated_stages(
