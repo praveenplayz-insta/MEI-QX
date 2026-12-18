@@ -35,6 +35,10 @@ class RuntimeTelemetryTests(unittest.TestCase):
     def test_sampler_records_peak_and_minimum_memory(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
+            (root / "self").mkdir()
+            (root / "self" / "status").write_text(
+                "Name:\ttest\nVmRSS:\t1024 kB\n", encoding="utf-8"
+            )
             proc = root / "100"
             (proc / "task" / "100").mkdir(parents=True)
             (proc / "status").write_text("VmRSS:\t2048 kB\n", encoding="utf-8")
