@@ -1,0 +1,89 @@
+{
+  "database": "data/meiqx.sqlite3",
+  "lock_file": "data/scheduler.lock",
+  "scheduler_lock_timeout_seconds": 0,
+  "min_free_mb": 1200,
+  "timeout_seconds": 1800,
+  "max_workflow_stages": 8,
+  "max_pipeline_output_bytes": 2097152,
+  "models": {
+    "router": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "llama_server": "llama-server",
+      "model_path": "models/router.gguf",
+      "default_context_tokens": 1024,
+      "max_context_tokens": 4096,
+      "model_weights_mb": 1200,
+      "runtime_overhead_mb": 400,
+      "kv_cache_mb_per_1k_tokens": 48,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 600
+    },
+    "coder": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "llama_server": "llama-server",
+      "model_path": "models/coder.gguf",
+      "default_context_tokens": 2048,
+      "max_context_tokens": 8192,
+      "model_weights_mb": 2200,
+      "runtime_overhead_mb": 450,
+      "kv_cache_mb_per_1k_tokens": 64,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1200
+    },
+    "reviewer": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "llama_server": "llama-server",
+      "model_path": "models/reviewer.gguf",
+      "default_context_tokens": 2048,
+      "max_context_tokens": 8192,
+      "model_weights_mb": 1800,
+      "runtime_overhead_mb": 450,
+      "kv_cache_mb_per_1k_tokens": 64,
+      "memory_reserve_mb": 512,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1200
+    }
+  },
+  "coordinator": {
+    "model": "router",
+    "allowed_workflows": ["coding-review"],
+    "context_tokens": 1024,
+    "max_tokens": 256,
+    "system_prompt": "You are the MEI-QX coordinator. Select exactly one workflow from the allow-list. Never invent workflow or model names. Return only JSON with two keys: workflow and task. The workflow must exactly match an allowed name. The task must be a concise string describing the user's goal."
+  },
+  "workflows": {
+    "coding-review": {
+      "description": "A coding specialist creates the solution, then a reviewer checks and improves it.",
+      "stages": [
+        {
+          "name": "coding-specialist",
+          "model": "coder",
+          "context_tokens": 2048,
+          "temperature": 0.2,
+          "max_tokens": 1200,
+          "system_prompt": "You are the coding specialist. Design and implement a correct, minimal, maintainable solution. Explain assumptions and provide tests where appropriate."
+        },
+        {
+          "name": "code-review-specialist",
+          "model": "reviewer",
+          "context_tokens": 2048,
+          "temperature": 0.1,
+          "max_tokens": 800,
+          "system_prompt": "You are an independent code reviewer. Inspect the previous specialist output for correctness, security, edge cases, and maintainability. Return an improved final answer and mention any remaining uncertainty."
+        }
+      ]
+    }
+  }
+}
