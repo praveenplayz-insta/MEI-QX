@@ -552,7 +552,8 @@ def run_benchmark(
         _summarize_model([item for item in all_results if item["model"] == model_id])
         for model_id in model_ids
     ]
-    environment = benchmark_environment()
+    hardware_profile = scheduler.config.get("hardware_profile")
+    environment = benchmark_environment(hardware_profile)
     detailed_summaries = []
     for summary in model_summaries:
         model_id = summary["model"]
@@ -575,7 +576,8 @@ def run_benchmark(
         actual_context = next(iter(selected_contexts)) if context_is_comparable else None
         compatibility = (
             benchmark_compatibility(
-                spec, validated["sha256"], environment["fingerprint"], actual_context
+                spec, validated["sha256"], environment["fingerprint"], actual_context,
+                hardware_profile=hardware_profile,
             )
             if actual_context is not None
             else None
