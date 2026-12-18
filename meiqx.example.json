@@ -1,0 +1,7 @@
+{
+  "database": "data/meiqx.sqlite3",
+  "lock_file": "data/scheduler.lock",
+  "min_free_mb": 900,
+  "timeout_seconds": 600,
+  "models": {"demo": {"command": ["python", "examples/echo_worker.py"], "min_free_mb": 900, "timeout_seconds": 30}}
+}
