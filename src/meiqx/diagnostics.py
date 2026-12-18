@@ -114,6 +114,8 @@ def doctor(config):
                     f"estimated RAM requirement is {required_mb} MB, "
                     f"but only {available_mb} MB is available"
                 )
+            elif memory_fit is None:
+                issues.append("available RAM could not be determined; memory fit is unverified")
         except (TypeError, ValueError) as exc:
             context_tokens = None
             required_mb = None
@@ -130,7 +132,7 @@ def doctor(config):
             "estimated_required_mb": required_mb,
             "available_memory_mb": available_mb,
             "memory_fit": memory_fit,
-            "ready": not issues and memory_fit is not False,
+            "ready": not issues and memory_fit is True,
             "issues": issues,
         })
 
