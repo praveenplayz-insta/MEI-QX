@@ -322,7 +322,7 @@ def validate_training_config(raw):
     if config["training_method"] not in {"qlora", "lora_cpu"}:
         raise ValueError("training_method must be 'qlora' or 'lora_cpu'")
     if config["training_method"] == "qlora" and config["load_in_4bit"] is not True:
-        raise ValueError("QLoRA requires load_in_4bit=true")
+        raise ValueError("This trainer supports 4-bit QLoRA only: QLoRA requires load_in_4bit=true")
     if config["training_method"] == "lora_cpu" and config["load_in_4bit"] is not False:
         raise ValueError("CPU LoRA requires load_in_4bit=false; bitsandbytes quantization is not used on CPU")
     if not isinstance(config["gradient_checkpointing"], bool):
@@ -372,7 +372,7 @@ def dry_run_report(prepared):
         "role": config["role"],
         "dataset": manifest,
         "training": {
-            "method": "LoRA (full-precision CPU)" if cpu_mode else "4-bit QLoRA",
+            "method": "LoRA (full-precision CPU)" if cpu_mode else "QLoRA",
             "quantization": "none; base weights loaded in float32" if cpu_mode else "4-bit NF4 with double quantization",
             "max_seq_length": config["max_seq_length"],
             "epochs": config["num_train_epochs"],
