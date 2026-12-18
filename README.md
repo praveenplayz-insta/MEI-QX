@@ -94,6 +94,42 @@ meiqx --config meiqx.coordinator.json context-plan --model coder --context-token
 
 The command reports requested and selected context, current RAM, estimated requirement, history samples, and the reason for any downshift. The first run has no measured history and relies on configured estimates. Measurements remain approximate: process-tree RSS can double-count shared pages and miss short spikes. Adaptive planning is a conservative preflight aid, not a hard memory limit or a guarantee against Android's low-memory killer. MEI-QX does not automatically retry a worker that was killed or crashed; that requires a separately verified, backend-specific recovery signal.
 
+## Sequential specialist benchmarking
+
+MEI-QX includes a small benchmark runner for comparing configured specialist profiles. It takes the same cross-process scheduler lock for the **entire benchmark session**, runs every model and case one at a time, and records each sample in the SQLite task history. A JSON report is written to `reports/benchmarks/` by default.
+
+List configured model IDs first:
+
+```bash
+meiqx --config meiqx.coordinator.json models
+```
+
+Run the quick smoke suite against one model:
+
+```bash
+meiqx --config meiqx.coordinator.json benchmark --model coder
+```
+
+Compare several models serially using the same suite:
+
+```bash
+meiqx --config meiqx.coordinator.json benchmark --model coder --model reviewer --model researcher --suite benchmarks/quick-smoke.json --iterations 2
+```
+
+The order supplied with repeated `--model` options is the execution order. Each case is loaded and unloaded before the next case starts. Increase `--iterations` for repeated samples; it is limited to 20. The runner never starts multiple models in parallel, and other MEI-QX scheduler processes using the same lock wait or fail according to `scheduler_lock_timeout_seconds`.
+
+A custom suite is a JSON file with a `name` and a `cases` array. Each case contains a unique `id`, an `input` payload compatible with its configured worker, and optional fields such as `category`, `context_tokens`, `weight`, and `checks`. Supported checks are `contains_all`, `contains_any`, `min_chars`, and `max_chars`. A case without checks is marked **unscored**, not silently counted as a pass. See `benchmarks/quick-smoke.json` for an editable example.
+
+Reports include completed/failed case counts, explicit rubric scores, end-to-end latency, completion-token throughput when the worker supplies token usage, process-tree peak RSS, minimum available RAM, selected context when the worker reports it, and per-case response excerpts. Full task outputs and telemetry remain in SQLite. End-to-end latency includes worker startup, model loading, inference, and shutdown; it is not a raw GPU/kernel tokens-per-second benchmark.
+
+**Important:** rubric scores measure only the checks in that suite. The built-in suite is a smoke test, not a general intelligence or quality ranking. Fair model comparisons require the same suite, prompt versions, context length, quantization, backend settings, and hardware. Some workers do not report token usage, in which case token throughput is shown as unavailable rather than guessed. A benchmark report is evidence about the tested setup, not proof of phone performance until it is run on the Android device itself.
+
+To save a report at a chosen location:
+
+```bash
+meiqx --config meiqx.coordinator.json benchmark --model coder --output reports/coder-baseline.json
+```
+
 ## llama.cpp backend
 
 1. Build/install llama.cpp and make `llama-server` available on PATH (or set `llama_server` to its executable path).
@@ -187,7 +223,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 2. Allow-listed coordinator and sequential coding, research, math, and design workflows — implemented and real two-stage CI-tested.
 3. Runtime process-tree memory telemetry and SQLite metrics history — implemented; real-model telemetry assertion is in CI.
 4. Opt-in measured-memory context downshifting — implemented; safe recoverable-failure retry and persistent model lifecycle are still pending.
-5. Specialist benchmarking, model registry, and quality evaluation.
+5. Sequential specialist benchmark runner and quick smoke suite — implemented; large domain-specific evaluations and model recommendations remain pending.
 6. Dataset curation and adapter fine-tuning where suitable compute exists.
 7. Android/Termux + external SSD deployment and real-device testing.
 

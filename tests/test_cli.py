@@ -27,7 +27,7 @@ class CliTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command in ("workflow", "coordinate", "workflows", "pipeline-status"):
+        for command in ("workflow", "coordinate", "workflows", "pipeline-status", "benchmark"):
             self.assertIn(command, result.stdout)
 
     def test_workflows_command_reads_example_config(self):
