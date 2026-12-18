@@ -76,6 +76,36 @@ class Orchestrator:
                 raise ValueError(
                     f"Workflow stage {index + 1} context_tokens must be a positive integer"
                 )
+            selection_policy = stage.get("selection_policy", "resource")
+            if selection_policy not in {
+                "resource", "benchmark", "benchmark_or_resource"
+            }:
+                raise ValueError(
+                    f"Workflow stage {index + 1} selection_policy must be resource, "
+                    "benchmark, or benchmark_or_resource"
+                )
+            if has_fixed_model and selection_policy != "resource":
+                raise ValueError(
+                    f"Workflow stage {index + 1} benchmark selection requires model_role"
+                )
+            minimum_benchmark_samples = stage.get("minimum_benchmark_samples", 3)
+            if (
+                not isinstance(minimum_benchmark_samples, int)
+                or isinstance(minimum_benchmark_samples, bool)
+                or minimum_benchmark_samples <= 0
+            ):
+                raise ValueError(
+                    f"Workflow stage {index + 1} minimum_benchmark_samples must be positive"
+                )
+            benchmark_history_limit = stage.get("benchmark_history_limit", 5)
+            if (
+                not isinstance(benchmark_history_limit, int)
+                or isinstance(benchmark_history_limit, bool)
+                or not 1 <= benchmark_history_limit <= 100
+            ):
+                raise ValueError(
+                    f"Workflow stage {index + 1} benchmark_history_limit must be 1..100"
+                )
             name = stage.get("name", f"stage-{index + 1}")
             system_prompt = stage.get(
                 "system_prompt",
@@ -90,6 +120,9 @@ class Orchestrator:
                     "name": name,
                     "model": model,
                     "model_role": model_role,
+                    "selection_policy": selection_policy,
+                    "minimum_benchmark_samples": minimum_benchmark_samples,
+                    "benchmark_history_limit": benchmark_history_limit,
                     "system_prompt": system_prompt,
                     "context_tokens": context_tokens,
                     "temperature": stage.get("temperature", 0.2),
@@ -181,7 +214,11 @@ class Orchestrator:
             selection = None
             if stage["model_role"] is not None:
                 selection = self.scheduler.select_model_for_role(
-                    stage["model_role"], stage["context_tokens"]
+                    stage["model_role"],
+                    stage["context_tokens"],
+                    selection_policy=stage["selection_policy"],
+                    minimum_benchmark_samples=stage["minimum_benchmark_samples"],
+                    benchmark_history_limit=stage["benchmark_history_limit"],
                 )
                 model = selection["model"]
             result = self._execute_step(
