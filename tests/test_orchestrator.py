@@ -116,6 +116,25 @@ class OrchestratorTests(unittest.TestCase):
         self.scheduler.close()
         self.temp_dir.cleanup()
 
+    def test_coordinator_example_config_is_valid_and_all_routes_resolve(self):
+        example_path = Path(__file__).resolve().parents[1] / "meiqx.coordinator.example.json"
+        example = json.loads(example_path.read_text(encoding="utf-8"))
+        scheduler = Scheduler({
+            **example,
+            "database": str(self.root / "example.sqlite3"),
+            "lock_file": str(self.root / "example.lock"),
+        })
+        try:
+            orchestrator = Orchestrator(scheduler)
+            allowed = example["coordinator"]["allowed_workflows"]
+            self.assertEqual(set(allowed), set(example["workflows"]))
+            for workflow_name in allowed:
+                stages = orchestrator._validate_workflow(workflow_name)
+                self.assertGreaterEqual(len(stages), 1)
+                self.assertTrue(all(stage["model"] in example["models"] for stage in stages))
+        finally:
+            scheduler.close()
+
     def test_router_selects_allowlisted_workflow_and_passes_results_forward(self):
         with patch("meiqx.scheduler.require_memory", return_value=4096):
             result = self.orchestrator.coordinate("build a calculator")
