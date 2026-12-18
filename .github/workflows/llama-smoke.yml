@@ -1,0 +1,38 @@
+name: MEI-QX llama.cpp CPU smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/llama-smoke.yml'
+      - 'scripts/ci_llama_smoke.py'
+      - 'src/meiqx/scheduler.py'
+      - 'src/meiqx/context.py'
+      - 'src/meiqx/workers/**'
+jobs:
+  llama-cpu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install MEI-QX
+        run: python -m pip install -e .
+      - name: Build llama.cpp CPU server
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+          cmake -S /tmp/llama.cpp -B /tmp/llama.cpp/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF -DLLAMA_CURL=OFF
+          cmake --build /tmp/llama.cpp/build --config Release --target llama-server -j2
+      - name: Download small test model
+        run: |
+          mkdir -p /tmp/meiqx-model
+          curl -fL --retry 3 --retry-delay 2             'https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf'             -o /tmp/meiqx-model/tinyllama.gguf
+          test -s /tmp/meiqx-model/tinyllama.gguf
+      - name: Run real model through MEI-QX scheduler
+        env:
+          MEIQX_GGUF_PATH: /tmp/meiqx-model/tinyllama.gguf
+          MEIQX_LLAMA_SERVER: /tmp/llama.cpp/build/bin/llama-server
+        run: |
+          /usr/bin/time -v python scripts/ci_llama_smoke.py
