@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from meiqx.adaptive import model_profile_fingerprint
+from meiqx.calibration import benchmark_compatibility, benchmark_environment
 from meiqx.orchestrator import Orchestrator, PipelineExecutionError
 from meiqx.scheduler import Scheduler
 
@@ -92,6 +94,9 @@ class OrchestratorTests(unittest.TestCase):
                     "kind": "specialist",
                     "label": "coder-auto-small",
                     "roles": ["coding"],
+                    "quantization": "Q4_K_M",
+                    "gpu_layers": 0,
+                    "threads": 4,
                     "default_context_tokens": 512,
                     "max_context_tokens": 2048,
                     "model_weights_mb": 160,
@@ -104,6 +109,9 @@ class OrchestratorTests(unittest.TestCase):
                     "kind": "specialist",
                     "label": "coder-auto-large",
                     "roles": ["coding"],
+                    "quantization": "Q4_K_M",
+                    "gpu_layers": 0,
+                    "threads": 4,
                     "default_context_tokens": 512,
                     "max_context_tokens": 2048,
                     "model_weights_mb": 700,
@@ -297,6 +305,77 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(detail["status"], "failed")
         self.assertEqual(detail["steps"], [])
         self.assertIn("No verified runnable model", detail["error"])
+        self.assertFalse(self.marker.exists())
+
+
+    def test_benchmark_policy_selects_highest_scoring_comparable_specialist(self):
+        environment = benchmark_environment()
+        suite_sha = "c" * 64
+        summaries = []
+        for model_id, score in (
+            ("coder-auto-small", 72.0),
+            ("coder-auto-large", 96.0),
+        ):
+            spec = self.scheduler.models[model_id]
+            compatibility = benchmark_compatibility(
+                spec, suite_sha, environment["fingerprint"], 512
+            )
+            self.assertIsNotNone(compatibility)
+            summaries.append({
+                "model": model_id,
+                "model_profile_fingerprint": model_profile_fingerprint(model_id, spec),
+                "benchmark_compatibility": compatibility,
+                "rubric_score_percent": score,
+                "rubric_pass_rate_percent": score,
+                "scored_cases": 4,
+                "completed_cases": 4,
+                "failed_cases": 0,
+                "average_duration_seconds": 2.0,
+                "peak_process_tree_rss_mb": 600,
+            })
+        self.scheduler.store.save_benchmark_model_results(
+            "calibrated-selection-test",
+            {"sha256": suite_sha, "name": "same-suite"},
+            environment["fingerprint"],
+            summaries,
+        )
+        self.orchestrator.workflows["coding-review-auto"]["stages"][0][
+            "selection_policy"
+        ] = "benchmark"
+
+        with patch("meiqx.scheduler.available_memory_mb", return_value=4096), patch(
+            "meiqx.scheduler.require_memory", return_value=4096
+        ):
+            result = self.orchestrator.run_workflow(
+                "coding-review-auto", {"request": "write a small program"}
+            )
+
+        detail = self.scheduler.store.pipeline_detail(result["run_id"])
+        self.assertEqual(detail["steps"][0]["model"], "coder-auto-large")
+        selection = detail["steps"][0]["metrics"]["model_selection"]
+        self.assertTrue(selection["benchmark_used"])
+        self.assertEqual(
+            selection["benchmark_calibration"]["rubric_score_percent"], 96.0
+        )
+        self.assertEqual(
+            selection["selection_policy"],
+            "benchmark_score_then_pass_rate_then_latency_then_memory",
+        )
+        self.assertFalse(self.marker.exists())
+
+    def test_benchmark_only_policy_fails_when_history_is_missing(self):
+        self.orchestrator.workflows["coding-review-auto"]["stages"][0][
+            "selection_policy"
+        ] = "benchmark"
+        with patch("meiqx.scheduler.available_memory_mb", return_value=4096):
+            with self.assertRaises(PipelineExecutionError) as raised:
+                self.orchestrator.run_workflow(
+                    "coding-review-auto", {"request": "write a small program"}
+                )
+        detail = self.scheduler.store.pipeline_detail(raised.exception.run_id)
+        self.assertEqual(detail["status"], "failed")
+        self.assertIn("Benchmark selection requires comparable", detail["error"])
+        self.assertEqual(detail["steps"], [])
         self.assertFalse(self.marker.exists())
 
     def test_workflow_rejects_ambiguous_fixed_and_role_model_selection(self):
