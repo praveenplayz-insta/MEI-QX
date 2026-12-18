@@ -58,3 +58,5 @@ with tempfile.TemporaryDirectory() as temp:
         print("REAL LLAMA.CPP END-TO-END TEST PASSED")
     finally:
         scheduler.close()
+
+# End-to-end smoke test is executed by .github/workflows/llama-smoke.yml.
