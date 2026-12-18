@@ -16,6 +16,7 @@ on:
       - 'src/meiqx/locking.py'
       - 'src/meiqx/context.py'
       - 'src/meiqx/memory.py'
+      - 'src/meiqx/telemetry.py'
       - 'src/meiqx/workers/**'
   pull_request:
     paths:
@@ -28,6 +29,7 @@ on:
       - 'src/meiqx/locking.py'
       - 'src/meiqx/context.py'
       - 'src/meiqx/memory.py'
+      - 'src/meiqx/telemetry.py'
       - 'src/meiqx/workers/**'
 jobs:
   llama-cpu-smoke:

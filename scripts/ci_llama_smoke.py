@@ -42,19 +42,25 @@ with tempfile.TemporaryDirectory() as temp:
         )
         processed = scheduler.run(max_tasks=1)
         row = scheduler.store.db.execute(
-            "SELECT status,result,error FROM tasks WHERE id=?", (task_id,)
+            "SELECT status,result,error,metrics FROM tasks WHERE id=?", (task_id,)
         ).fetchone()
+        metrics = json.loads(row[3]) if row[3] else None
         print(json.dumps({
             "processed": processed,
             "status": row[0],
             "result": json.loads(row[1]) if row[1] else None,
-            "error": row[2]
+            "error": row[2],
+            "metrics": metrics,
         }, indent=2))
         if processed != 1 or row[0] != "completed":
             raise SystemExit(f"MEI-QX task did not complete: {row[2]}")
         result = json.loads(row[1])
         if not result.get("text", "").strip():
             raise SystemExit("Model returned an empty response")
+        if not metrics or metrics.get("memory_samples", 0) < 1:
+            raise SystemExit("Runtime memory telemetry was not recorded")
+        if Path("/proc/self/status").exists() and metrics.get("process_tree_peak_rss_mb") is None:
+            raise SystemExit("Linux process-tree RSS telemetry was not captured")
         print("REAL LLAMA.CPP END-TO-END TEST PASSED")
     finally:
         scheduler.close()

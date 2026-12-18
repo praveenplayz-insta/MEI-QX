@@ -4,6 +4,7 @@
   "scheduler_lock_timeout_seconds": 0,
   "min_free_mb": 1200,
   "timeout_seconds": 1800,
+  "memory_sample_interval_seconds": 0.5,
   "max_workflow_stages": 8,
   "max_pipeline_output_bytes": 2097152,
   "models": {

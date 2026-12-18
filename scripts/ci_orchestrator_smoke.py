@@ -77,6 +77,16 @@ with tempfile.TemporaryDirectory() as temp:
             raise SystemExit("Expected exactly two model stages")
         if not all(step["status"] == "completed" for step in detail["steps"]):
             raise SystemExit("One or more model stages failed")
+        if not all(
+            step.get("metrics") and step["metrics"].get("memory_samples", 0) > 0
+            for step in detail["steps"]
+        ):
+            raise SystemExit("Runtime telemetry missing from one or more model stages")
+        if Path("/proc/self/status").exists() and not all(
+            step["metrics"].get("process_tree_peak_rss_mb") is not None
+            for step in detail["steps"]
+        ):
+            raise SystemExit("Linux process-tree RSS was not captured for every stage")
         if not isinstance(result["result"], dict) or not result["result"].get("text", "").strip():
             raise SystemExit("Final model stage returned no text")
         print("REAL LLAMA.CPP SEQUENTIAL ORCHESTRATOR TEST PASSED")

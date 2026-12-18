@@ -18,4 +18,20 @@ class Tests(unittest.TestCase):
    self.assertEqual(len(summary["recent"]),2)
    s.close()
 
+ def test_migrates_existing_database_with_metrics_columns(self):
+  with tempfile.TemporaryDirectory() as d:
+   path=Path(d)/"legacy.db"
+   import sqlite3
+   db=sqlite3.connect(path)
+   db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, model TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+   db.execute("CREATE TABLE pipeline_runs (id TEXT PRIMARY KEY, workflow TEXT NOT NULL, status TEXT NOT NULL, input_payload TEXT NOT NULL, result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+   db.execute("CREATE TABLE pipeline_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_index INTEGER NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL, input_payload TEXT NOT NULL, result TEXT, error TEXT, created REAL NOT NULL, updated REAL NOT NULL)")
+   db.commit(); db.close()
+   s=TaskStore(str(path))
+   task_columns={row[1] for row in s.db.execute("PRAGMA table_info(tasks)")}
+   step_columns={row[1] for row in s.db.execute("PRAGMA table_info(pipeline_steps)")}
+   self.assertIn("metrics",task_columns)
+   self.assertIn("metrics",step_columns)
+   s.close()
+
 if __name__=="__main__": unittest.main()
