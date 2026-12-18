@@ -58,6 +58,12 @@ def main():
     pipeline_status.add_argument("--run-id")
     pipeline_status.add_argument("--limit", type=int, default=10)
 
+    context_plan = subparsers.add_parser(
+        "context-plan", help="preview a memory-aware context recommendation without loading a model"
+    )
+    context_plan.add_argument("--model", required=True)
+    context_plan.add_argument("--context-tokens", type=int)
+
     subparsers.add_parser("doctor", help="check model files, executables, context, and RAM")
     subparsers.add_parser("models", help="list configured model profiles")
     subparsers.add_parser("workflows", help="list configured sequential workflows")
@@ -73,6 +79,16 @@ def main():
         return
     if args.action == "models":
         print(json.dumps(model_profiles(config), indent=2))
+        return
+    if args.action == "context-plan":
+        scheduler = Scheduler(config)
+        try:
+            print(json.dumps(
+                scheduler.context_plan(args.model, args.context_tokens),
+                indent=2,
+            ))
+        finally:
+            scheduler.close()
         return
     if args.action == "workflows":
         workflows = config.get("workflows", {})
