@@ -9,9 +9,15 @@
   "max_pipeline_output_bytes": 2097152,
   "models": {
     "router": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["coordinator"],
+      "roles": [
+        "coordinator"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/router.gguf",
       "default_context_tokens": 1024,
@@ -23,12 +29,26 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 600
+      "api_timeout_seconds": 600,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     },
     "coder": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["coding"],
+      "roles": [
+        "coding"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/coder.gguf",
       "default_context_tokens": 2048,
@@ -40,12 +60,27 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 1200
+      "api_timeout_seconds": 1200,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     },
     "reviewer": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["code-review", "verification"],
+      "roles": [
+        "code-review",
+        "verification"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/reviewer.gguf",
       "default_context_tokens": 2048,
@@ -57,12 +92,26 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 1200
+      "api_timeout_seconds": 1200,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     },
     "researcher": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["research"],
+      "roles": [
+        "research"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/researcher.gguf",
       "default_context_tokens": 2048,
@@ -74,12 +123,27 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 1200
+      "api_timeout_seconds": 1200,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     },
     "reasoner": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["reasoning", "planning"],
+      "roles": [
+        "reasoning",
+        "planning"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/reasoner.gguf",
       "default_context_tokens": 2048,
@@ -91,12 +155,26 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 1200
+      "api_timeout_seconds": 1200,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     },
     "mathematician": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["mathematics"],
+      "roles": [
+        "mathematics"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/mathematician.gguf",
       "default_context_tokens": 2048,
@@ -108,12 +186,27 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 1200
+      "api_timeout_seconds": 1200,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     },
     "designer": {
-      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "command": [
+        "python",
+        "-m",
+        "meiqx.workers.llama_cpp_worker"
+      ],
       "backend": "llama.cpp",
-      "roles": ["design", "creative"],
+      "roles": [
+        "design",
+        "creative"
+      ],
       "llama_server": "llama-server",
       "model_path": "models/designer.gguf",
       "default_context_tokens": 2048,
@@ -125,7 +218,15 @@
       "gpu_layers": 0,
       "threads": 4,
       "startup_timeout_seconds": 120,
-      "api_timeout_seconds": 1200
+      "api_timeout_seconds": 1200,
+      "adaptive_context": {
+        "enabled": true,
+        "adapt_explicit_requests": true,
+        "step_tokens": 256,
+        "max_downshift_fraction": 0.75,
+        "memory_margin_mb": 512,
+        "history_limit": 10
+      }
     }
   },
   "coordinator": {
