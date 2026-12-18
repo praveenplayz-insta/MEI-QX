@@ -25,6 +25,22 @@ Example submission:
 meiqx --config meiqx.json submit --model coder --context-tokens 8192 --input '{"task":"review this function"}'
 ```
 
+
+## llama.cpp backend (initial integration)
+A sequential worker is available at `meiqx.workers.llama_cpp_worker`. It starts one local `llama-server` for a task, waits for its health endpoint, sends a non-streaming chat-completion request, then terminates the server before the scheduler moves to the next task. This preserves the one-specialist-at-a-time design.
+
+1. Install/build llama.cpp and make `llama-server` available on PATH (or set `llama_server` to its executable path).
+2. Copy `meiqx.llama.example.json` and edit `model_path` to the actual GGUF file.
+3. Set `default_context_tokens` and `max_context_tokens` to values supported by that model.
+4. Calibrate `model_weights_mb`, `runtime_overhead_mb`, and `kv_cache_mb_per_1k_tokens` for the model, quantization, context, and runtime. The example values are placeholders, not measured recommendations.
+5. Submit a prompt, for example:
+   ```bash
+   meiqx --config meiqx.llama.json submit --model local-coder --context-tokens 8192 --input '"Write a Python function that sorts a list."'
+   meiqx --config meiqx.llama.json run
+   ```
+
+The first backend currently uses llama.cpp's local OpenAI-compatible chat-completions endpoint. It has not yet been tested against a real GGUF model or on Android/Termux. Model loading for each task adds latency; later we can add a persistent single-model worker session while retaining the global lock and strict sequential switching.
+
 ## Quick start
 1. Install: python -m pip install -e .
 2. Copy meiqx.example.json to meiqx.json.
