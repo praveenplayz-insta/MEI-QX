@@ -100,7 +100,7 @@ class CliTests(unittest.TestCase):
         self.assertTrue(all(item["stages"] for item in workflows))
         coding = next(item for item in workflows if item["name"] == "coding-review")
         self.assertEqual(coding["stages"][0]["model_role"], "coding")
-        self.assertEqual(coding["stages"][0]["selection_policy"], "resource")
+        self.assertEqual(coding["stages"][0]["selection_policy"], "benchmark_or_resource")
 
 
 if __name__ == "__main__":
