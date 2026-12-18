@@ -257,10 +257,13 @@ def run_qlora_training(prepared):
     gpu_index = torch.cuda.current_device()
     gpu_name = torch.cuda.get_device_name(gpu_index)
     total_memory_gb = torch.cuda.get_device_properties(gpu_index).total_memory / (1024 ** 3)
-    if total_memory_gb < config["min_gpu_memory_gb"]:
+    free_bytes, _ = torch.cuda.mem_get_info(gpu_index)
+    free_memory_gb = free_bytes / (1024 ** 3)
+    if free_memory_gb < config["min_gpu_memory_gb"]:
         raise RuntimeError(
-            f"GPU has {total_memory_gb:.1f} GB; config requires at least "
-            f"{config['min_gpu_memory_gb']:.1f} GB. Lowering this limit does not make an oversized model fit."
+            f"GPU has {free_memory_gb:.1f} GiB free of {total_memory_gb:.1f} GiB total; "
+            f"config requires at least {config['min_gpu_memory_gb']:.1f} GiB free. "
+            "Close other GPU workloads or choose a smaller base model/configuration."
         )
 
     lock_path = config["lock_file"]
@@ -271,7 +274,7 @@ def run_qlora_training(prepared):
     compute_dtype = torch.bfloat16 if bf16 else torch.float16
     print(
         f"MEI-QX training: one model only | {gpu_name} | {total_memory_gb:.1f} GB | "
-        f"{'bf16' if bf16 else 'fp16'} compute"
+        f"{'bf16' if bf16 else 'fp16'} compute | {free_memory_gb:.1f} GiB free"
     )
     print(
         f"Dataset: {prepared['dataset_manifest']['train_examples']} train / "
@@ -366,6 +369,7 @@ def run_qlora_training(prepared):
             "hardware": {
                 "gpu": gpu_name,
                 "total_memory_gb": round(total_memory_gb, 2),
+                "free_memory_before_load_gb": round(free_memory_gb, 2),
                 "compute_dtype": "bf16" if bf16 else "fp16",
                 "python": platform.python_version(),
                 "torch": torch.__version__,
