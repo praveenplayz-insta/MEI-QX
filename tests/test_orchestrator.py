@@ -33,10 +33,12 @@ try:
     if spec.get("kind") == "router":
         routing = json.loads(request["input"]["messages"][-1]["content"])
         original = routing["request"]
-        selected = "not-allowed" if original == "invalid-route" else "coding-review"
-        output = {
-            "text": json.dumps({"workflow": selected, "task": original})
-        }
+        if original == "missing-task":
+            route = {"workflow": "coding-review"}
+        else:
+            selected = "not-allowed" if original == "invalid-route" else "coding-review"
+            route = {"workflow": selected, "task": original}
+        output = {"text": json.dumps(route)}
     else:
         context = json.loads(request["input"]["messages"][-1]["content"])
         output = {
@@ -167,6 +169,15 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(len(detail["steps"]), 1)
         self.assertEqual(detail["steps"][0]["name"], "coordinator-router")
         self.assertFalse(self.marker.exists())
+
+    def test_router_must_return_exact_required_schema(self):
+        with patch("meiqx.scheduler.require_memory", return_value=4096):
+            with self.assertRaises(PipelineExecutionError) as raised:
+                self.orchestrator.coordinate("missing-task")
+        detail = self.scheduler.store.pipeline_detail(raised.exception.run_id)
+        self.assertEqual(detail["status"], "failed")
+        self.assertEqual(len(detail["steps"]), 1)
+        self.assertIn("exactly workflow and task", detail["error"])
 
     def test_direct_workflow_is_sequential_and_persisted(self):
         with patch("meiqx.scheduler.require_memory", return_value=4096):
