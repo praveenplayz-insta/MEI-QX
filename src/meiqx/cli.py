@@ -125,6 +125,8 @@ def main():
         }, indent=2))
         return
     if args.action == "recommend":
+        if args.limit <= 0:
+            raise SystemExit("--limit must be a positive integer")
         if args.benchmark_aware:
             scheduler = Scheduler(config)
             try:
@@ -199,6 +201,7 @@ def main():
                         "name": stage.get("name"),
                         "model": stage.get("model"),
                         "model_role": stage.get("model_role"),
+                        "selection_policy": stage.get("selection_policy", "resource"),
                     }
                     for stage in definition.get("stages", [])
                     if isinstance(stage, dict)
