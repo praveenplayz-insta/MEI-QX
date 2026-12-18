@@ -11,7 +11,7 @@ A local-first AI orchestration foundation for resource-constrained devices. Its 
 - Sequential worker subprocess lifecycle; a worker must exit before the next task starts.
 - Available-memory preflight before launching a worker; Linux detection respects cgroup v1/v2 limits as well as host MemAvailable.
 - Per-model context limits and configurable KV-cache memory estimates.
-- Worker timeout, process-group cleanup, and strict JSON output validation.
+- Worker timeout, process-group cleanup, strict JSON output validation, and runtime process-tree memory telemetry.
 - llama.cpp backend that starts one local `llama-server`, performs chat completion, and shuts it down before returning.
 - Configured workflow orchestrator with an allow-listed LLM coordinator, ordered specialist stages, output hand-off, and persistent per-stage traces.
 - Automated unit tests and a GitHub Actions end-to-end test that builds llama.cpp, downloads TinyLlama 1.1B Q4_K_M, and runs a real inference through the MEI-QX scheduler.
@@ -24,6 +24,26 @@ Within one run, tasks are executed in queue order, one subprocess at a time. The
 
 Use the same absolute `lock_file` path for all MEI-QX processes that share a queue or device. The optional `scheduler_lock_timeout_seconds` config defaults to `0` (fail fast when another scheduler is active); set it to a positive value to wait for the current scheduler to release the lock.
 
+## Runtime memory telemetry
+
+Every worker execution is sampled while it runs. On Linux/Android, MEI-QX reads the worker and visible child processes from `/proc` and records the peak summed VmRSS. It also records the lowest available RAM observed during the task, elapsed time, and sample count. Pipeline stage traces retain the same metrics, so you can compare the coordinator, coder, reviewer, and other specialists separately.
+
+The default sample interval is 0.5 seconds. Set `memory_sample_interval_seconds` in the top-level config to a value from 0.05 to 10 seconds. A shorter interval can catch shorter memory spikes but adds more sampling overhead.
+
+**Measurement limits:** summed VmRSS can double-count shared pages, and a spike between samples can be missed. On platforms without accessible Linux `/proc`, MEI-QX still records available system RAM where possible but marks process-tree RSS unavailable. These measurements are telemetry, not a hard memory limit or Android low-memory-killer guarantee.
+
+View task measurements with:
+
+```bash
+meiqx --config meiqx.json status
+```
+
+View each workflow stage's measurements with:
+
+```bash
+meiqx --config meiqx.coordinator.json pipeline-status --run-id RUN_ID
+```
+
 ## Context-window and RAM budgeting
 
 Each model profile can define:
@@ -33,7 +53,7 @@ Each model profile can define:
 
 Each task can request a context size with `--context-tokens`; MEI-QX rejects values outside that profile's configured range. A preflight estimate includes model weights, runtime overhead, KV cache, and reserve. If the estimate fields are missing, MEI-QX falls back to `min_free_mb`.
 
-These values must be calibrated for the exact model, quantization, context, backend, and device. On Linux, MEI-QX compares host MemAvailable with the remaining cgroup memory limit and uses the lower value. This helps prevent a container from being treated as if it can use all host RAM. The check is **not** a guarantee of peak memory use. Larger context consumes additional KV-cache RAM, and a config value cannot increase a model's trained context capability. On a 6 GB Android phone, start with a small context and measure real peak memory before increasing it.
+These values must be calibrated for the exact model, quantization, context, backend, and device. On Linux, MEI-QX compares host MemAvailable with the remaining cgroup memory limit and uses the lower value. This helps prevent a container from being treated as if it can use all host RAM. The preflight check is **not** a guarantee of peak memory use; runtime telemetry helps measure actual runs but does not stop the OS from killing a process. Larger context consumes additional KV-cache RAM, and a config value cannot increase a model's trained context capability. On a 6 GB Android phone, start with a small context and measure real peak memory before increasing it.
 
 Example submission:
 
@@ -124,7 +144,7 @@ The example worker echoes input; it is not an AI model. Model commands in config
 
 - Automatic recovery/resumption of interrupted multi-stage workflows.
 - A curated library of ready-to-use coding, reasoning, research, math, and design specialist profiles.
-- Runtime memory/RSS monitoring and automatic context reduction/retry.
+- Automatic context reduction/retry based on measured peak memory.
 - Persistent single-model sessions (with unload-before-load switching between specialists).
 - Model download/cache manager, evaluation harness, and LoRA/QLoRA training pipeline.
 - Verified Android/Termux deployment and on-device benchmarks.
