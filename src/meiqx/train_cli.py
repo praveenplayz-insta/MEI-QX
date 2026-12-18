@@ -10,7 +10,7 @@ from .training import dry_run_report, prepare_training_run
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="meiqx-train",
-        description="Validate datasets and fine-tune one CUDA model (one specialist at a time) with 4-bit QLoRA.",
+        description="Validate datasets and fine-tune one specialist at a time with CPU LoRA or CUDA 4-bit QLoRA.",
     )
     subparsers = parser.add_subparsers(dest="action", required=True)
 
@@ -19,7 +19,7 @@ def main(argv=None):
     )
     validate.add_argument("--config", required=True)
 
-    run = subparsers.add_parser("run", help="run one CUDA QLoRA training job")
+    run = subparsers.add_parser("run", help="run one CPU LoRA or CUDA QLoRA training job as selected in the config")
     run.add_argument("--config", required=True)
     run.add_argument(
         "--dry-run",
