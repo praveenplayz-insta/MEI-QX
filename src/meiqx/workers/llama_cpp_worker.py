@@ -84,7 +84,7 @@ def _tail_log(log_file, limit=4000):
     log_file.seek(0, os.SEEK_END)
     end = log_file.tell()
     log_file.seek(max(0, end - limit))
-    return log_file.read()
+    return log_file.read().decode("utf-8", errors="replace")
 
 
 def stop_process(process):
@@ -164,7 +164,7 @@ def run_request(request):
     api_timeout = _positive_timeout(spec, "api_timeout_seconds", 600)
     base_url = f"http://127.0.0.1:{port}"
 
-    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as server_log:
+    with tempfile.TemporaryFile(mode="w+b") as server_log:
         process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
