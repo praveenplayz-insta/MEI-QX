@@ -43,7 +43,7 @@ class Scheduler:
         required=context_memory_requirement(spec,tokens,self.min_free_mb)
         require_memory(required)
         timeout=int(spec.get("timeout_seconds",self.default_timeout))
-        request={"task_id":task["id"],"input":saved["_meiqx_user_payload"],"context_tokens":tokens}
+        request={"task_id":task["id"],"input":saved["_meiqx_user_payload"],"context_tokens":tokens,"model_config":{k:v for k,v in spec.items() if k not in ("command","timeout_seconds","min_free_mb")}}
         p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,shell=False,start_new_session=(os.name!="nt"))
         try: out,err=p.communicate(json.dumps(request),timeout=timeout)
         except subprocess.TimeoutExpired:
