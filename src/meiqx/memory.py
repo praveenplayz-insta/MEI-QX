@@ -17,35 +17,123 @@ def _host_available_memory_mb():
     return None
 
 
-def _cgroup_remaining_mb(root=Path("/sys/fs/cgroup")):
-    """Return cgroup v2/v1 remaining memory, or None when not constrained."""
-    # cgroup v2. "max" means no cgroup memory cap.
-    try:
-        limit_text = (root / "memory.max").read_text().strip()
-        usage_text = (root / "memory.current").read_text().strip()
-        if limit_text != "max":
-            limit = int(limit_text)
-            usage = int(usage_text)
-            if 0 < limit < _UNLIMITED_CGROUP_LIMIT and usage >= 0:
-                return max(0, limit - usage) // _MIB
-    except (OSError, ValueError):
-        pass
+def _unescape_mount_path(value):
+    """Decode the escaped whitespace/backslash forms used by mountinfo."""
+    return (
+        value.replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+    )
 
-    # cgroup v1 commonly mounts its memory controller in /sys/fs/cgroup/memory.
-    v1_root = root / "memory"
+
+def _discover_cgroup_paths(cgroup_file, mountinfo_file):
+    """Find the current process's cgroup directory and its limiting ancestors."""
     try:
-        limit = int((v1_root / "memory.limit_in_bytes").read_text().strip())
-        usage = int((v1_root / "memory.usage_in_bytes").read_text().strip())
+        cgroup_lines = cgroup_file.read_text().splitlines()
+        mount_lines = mountinfo_file.read_text().splitlines()
+    except OSError:
+        return []
+
+    memberships = []
+    for line in cgroup_lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        hierarchy, controllers, group_path = parts
+        if hierarchy == "0" and not controllers:
+            memberships.append(("v2", group_path))
+        elif "memory" in controllers.split(","):
+            memberships.append(("v1", group_path))
+
+    discovered = []
+    for version, group_path in memberships:
+        for line in mount_lines:
+            if " - " not in line:
+                continue
+            left, right = line.split(" - ", 1)
+            mount_fields = left.split()
+            fs_fields = right.split()
+            if len(mount_fields) < 5 or len(fs_fields) < 3:
+                continue
+
+            fs_type = fs_fields[0]
+            if version == "v2" and fs_type != "cgroup2":
+                continue
+            if version == "v1" and (
+                fs_type != "cgroup" or "memory" not in ",".join(fs_fields[1:])
+            ):
+                continue
+
+            mount_root = Path(_unescape_mount_path(mount_fields[3]))
+            mount_point = Path(_unescape_mount_path(mount_fields[4]))
+            process_group = Path(group_path)
+            try:
+                relative = process_group.relative_to(mount_root)
+            except ValueError:
+                # Cgroup namespaces can expose the process's group as "/"
+                # even when the host mount root is a deeper directory.
+                if process_group == Path("/"):
+                    relative = Path(".")
+                else:
+                    continue
+
+            current = mount_point / relative
+            while True:
+                discovered.append((version, current))
+                if current == mount_point or mount_point not in current.parents:
+                    break
+                current = current.parent
+            break
+
+    return discovered
+
+
+def _remaining_from_cgroup_dir(version, directory):
+    if version == "v2":
+        limit_name, usage_name = "memory.max", "memory.current"
+    else:
+        limit_name = "memory.limit_in_bytes"
+        usage_name = "memory.usage_in_bytes"
+
+    try:
+        limit_text = (directory / limit_name).read_text().strip()
+        usage = int((directory / usage_name).read_text().strip())
+        if limit_text == "max":
+            return None
+        limit = int(limit_text)
         if 0 < limit < _UNLIMITED_CGROUP_LIMIT and usage >= 0:
             return max(0, limit - usage) // _MIB
     except (OSError, ValueError):
         pass
-
     return None
 
 
+def _cgroup_remaining_mb(
+    root=Path("/sys/fs/cgroup"),
+    cgroup_file=Path("/proc/self/cgroup"),
+    mountinfo_file=Path("/proc/self/mountinfo"),
+):
+    """Return the tightest remaining cgroup memory limit, or None if absent."""
+    candidates = _discover_cgroup_paths(cgroup_file, mountinfo_file)
+    candidates.extend([("v2", root), ("v1", root / "memory")])
+
+    remaining_values = []
+    seen = set()
+    for version, directory in candidates:
+        key = (version, str(directory))
+        if key in seen:
+            continue
+        seen.add(key)
+        remaining = _remaining_from_cgroup_dir(version, directory)
+        if remaining is not None:
+            remaining_values.append(remaining)
+
+    return min(remaining_values) if remaining_values else None
+
+
 def available_memory_mb():
-    """Return usable free RAM, respecting both host and cgroup limits.
+    """Return usable free RAM, respecting host and hierarchical cgroup limits.
 
     On Linux, cgroup remaining memory is combined with MemAvailable using
     the lower value. On systems without cgroups, MemAvailable is used.
@@ -90,7 +178,5 @@ def available_memory_mb():
 def require_memory(min_free_mb):
     available = available_memory_mb()
     if available is not None and available < min_free_mb:
-        raise MemoryError(
-            f"Only {available} MB available; need {min_free_mb} MB"
-        )
+        raise MemoryError(f"Only {available} MB available; need {min_free_mb} MB")
     return available
