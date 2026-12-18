@@ -87,6 +87,42 @@ class OrchestratorTests(unittest.TestCase):
                     "default_context_tokens": 1024,
                     "max_context_tokens": 4096,
                 },
+                "coder-auto-small": {
+                    "command": command,
+                    "kind": "specialist",
+                    "label": "coder-auto-small",
+                    "roles": ["coding"],
+                    "default_context_tokens": 512,
+                    "max_context_tokens": 2048,
+                    "model_weights_mb": 160,
+                    "runtime_overhead_mb": 80,
+                    "kv_cache_mb_per_1k_tokens": 16,
+                    "memory_reserve_mb": 64,
+                },
+                "coder-auto-large": {
+                    "command": command,
+                    "kind": "specialist",
+                    "label": "coder-auto-large",
+                    "roles": ["coding"],
+                    "default_context_tokens": 512,
+                    "max_context_tokens": 2048,
+                    "model_weights_mb": 700,
+                    "runtime_overhead_mb": 120,
+                    "kv_cache_mb_per_1k_tokens": 32,
+                    "memory_reserve_mb": 128,
+                },
+                "reviewer-auto": {
+                    "command": command,
+                    "kind": "specialist",
+                    "label": "reviewer-auto",
+                    "roles": ["code-review"],
+                    "default_context_tokens": 512,
+                    "max_context_tokens": 2048,
+                    "model_weights_mb": 220,
+                    "runtime_overhead_mb": 90,
+                    "kv_cache_mb_per_1k_tokens": 16,
+                    "memory_reserve_mb": 64,
+                },
             },
             "coordinator": {
                 "model": "router",
@@ -105,6 +141,23 @@ class OrchestratorTests(unittest.TestCase):
                         {
                             "name": "reviewer",
                             "model": "reviewer",
+                            "system_prompt": "Review and improve the previous result.",
+                        },
+                    ],
+                },
+                "coding-review-auto": {
+                    "description": "Choose resource-eligible models by specialist role at each stage.",
+                    "stages": [
+                        {
+                            "name": "auto-coder",
+                            "model_role": "coding",
+                            "context_tokens": 512,
+                            "system_prompt": "Write the requested code.",
+                        },
+                        {
+                            "name": "auto-reviewer",
+                            "model_role": "code-review",
+                            "context_tokens": 512,
                             "system_prompt": "Review and improve the previous result.",
                         },
                     ],
@@ -133,7 +186,12 @@ class OrchestratorTests(unittest.TestCase):
             for workflow_name in allowed:
                 stages = orchestrator._validate_workflow(workflow_name)
                 self.assertGreaterEqual(len(stages), 1)
-                self.assertTrue(all(stage["model"] in example["models"] for stage in stages))
+                self.assertTrue(all(
+                    stage["model"] in example["models"]
+                    if stage["model"] is not None
+                    else bool(stage["model_role"])
+                    for stage in stages
+                ))
         finally:
             scheduler.close()
 
@@ -190,6 +248,55 @@ class OrchestratorTests(unittest.TestCase):
         detail = self.scheduler.store.pipeline_detail(result["run_id"])
         self.assertEqual([s["model"] for s in detail["steps"]], ["coder", "reviewer"])
         self.assertFalse(self.marker.exists())
+
+
+    def test_role_based_workflow_selects_lowest_memory_eligible_models_sequentially(self):
+        with patch("meiqx.scheduler.available_memory_mb", return_value=4096), patch(
+            "meiqx.scheduler.require_memory", return_value=4096
+        ):
+            result = self.orchestrator.run_workflow(
+                "coding-review-auto", {"request": "write a small program"}
+            )
+
+        self.assertEqual(result["status"], "completed")
+        detail = self.scheduler.store.pipeline_detail(result["run_id"])
+        self.assertEqual(
+            [step["model"] for step in detail["steps"]],
+            ["coder-auto-small", "reviewer-auto"],
+        )
+        self.assertEqual(
+            [step["metrics"]["model_selection"]["role"] for step in detail["steps"]],
+            ["coding", "code-review"],
+        )
+        self.assertTrue(all(
+            step["metrics"]["model_selection"]["selection_policy"]
+            == "lowest_estimated_memory_among_eligible"
+            for step in detail["steps"]
+        ))
+        self.assertFalse(self.marker.exists())
+
+    def test_role_based_workflow_fails_closed_when_no_model_fits_memory(self):
+        with patch("meiqx.scheduler.available_memory_mb", return_value=1):
+            with self.assertRaises(PipelineExecutionError) as raised:
+                self.orchestrator.run_workflow(
+                    "coding-review-auto", {"request": "write a small program"}
+                )
+        detail = self.scheduler.store.pipeline_detail(raised.exception.run_id)
+        self.assertEqual(detail["status"], "failed")
+        self.assertEqual(detail["steps"], [])
+        self.assertIn("No verified memory-eligible model", detail["error"])
+        self.assertFalse(self.marker.exists())
+
+    def test_workflow_rejects_ambiguous_fixed_and_role_model_selection(self):
+        self.orchestrator.workflows["ambiguous"] = {
+            "stages": [{
+                "name": "ambiguous",
+                "model": "coder",
+                "model_role": "coding",
+            }]
+        }
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.orchestrator._validate_workflow("ambiguous")
 
     def test_oversized_stage_output_fails_and_is_recorded(self):
         limited_config = dict(self.config)
