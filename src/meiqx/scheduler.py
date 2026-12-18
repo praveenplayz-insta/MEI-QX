@@ -10,7 +10,6 @@ import uuid
 from pathlib import Path
 
 from .adaptive import model_profile_fingerprint, plan_context_tokens
-from .context import context_memory_requirement, resolve_context_tokens
 from .locking import scheduler_lock
 from .memory import available_memory_mb, require_memory
 from .state import TaskStore
