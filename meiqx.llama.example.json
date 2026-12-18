@@ -1,0 +1,25 @@
+{
+  "database": "data/meiqx.sqlite3",
+  "lock_file": "data/scheduler.lock",
+  "min_free_mb": 1200,
+  "timeout_seconds": 1800,
+  "models": {
+    "local-coder": {
+      "command": ["python", "-m", "meiqx.workers.llama_cpp_worker"],
+      "backend": "llama.cpp",
+      "llama_server": "llama-server",
+      "model_path": "/path/to/model.gguf",
+      "default_context_tokens": 4096,
+      "max_context_tokens": 32768,
+      "model_weights_mb": 4500,
+      "runtime_overhead_mb": 700,
+      "kv_cache_mb_per_1k_tokens": 96,
+      "memory_reserve_mb": 768,
+      "gpu_layers": 0,
+      "threads": 4,
+      "startup_timeout_seconds": 120,
+      "api_timeout_seconds": 1800,
+      "timeout_seconds": 2400
+    }
+  }
+}
