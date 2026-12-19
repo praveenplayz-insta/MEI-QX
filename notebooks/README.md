@@ -1,14 +1,11 @@
-# MEI-QX Kaggle specialist notebooks
+# Legacy Kaggle notebooks (not used by the active project)
 
-Import and run these notebooks in Kaggle **one at a time**:
+These notebooks are retained for historical reference only. **MEI-QX specialist training is now GitHub-only.** Do not start these notebooks for current project training.
 
-1. [Coding Specialist](MEI-QX_Coding_Specialist_Kaggle.ipynb) — Nan-Do Python instruction dataset, role `coding`.
-2. [Code Reviewer Specialist](MEI-QX_Code_Reviewer_Specialist_Kaggle.ipynb) — dedicated code-review chat dataset, role `reviewer`.
+Use the GitHub Actions workflows documented in [training/README.md](../training/README.md):
+- `.github/workflows/cpu-specialist-training.yml` for the Coding Specialist.
+- `.github/workflows/reviewer-cpu-specialist-training.yml` for the separate Code Reviewer Specialist.
 
-Both notebooks refresh the MEI-QX `main` checkout before installing packages and verify the Transformers `warmup_ratio` compatibility guard. Both default to CPU LoRA; Kaggle Internet must be enabled. No GPU is required for the default path.
+Both workflows use resumable CPU LoRA training, save recovery artifacts, and publish completed adapters as separate GitHub pre-releases. A shared concurrency group prevents two specialists from training at the same time.
 
-Run the Coding notebook fully, save its output, then run the Reviewer notebook. **Do not run both simultaneously.** The adapters have separate output folders and are not merged together.
-
-Each notebook uses one epoch, at most 1,000 curated examples, a 240-minute training slice, and periodic checkpoints. If a run reaches the time slice, rerun its training cell in the same Kaggle session to resume from the saved checkpoint. Keep the dataset manifest and training report with the resulting adapter.
-
-These are fine-tunes of the existing `Qwen/Qwen2.5-Coder-0.5B-Instruct` base model, not training from scratch. Validate adapters on independent benchmarks before using them as production specialists. Review each dataset's license and source attribution before redistributing derived data or adapters.
+The old notebook files are not deleted so that earlier experiments and their provenance remain inspectable.
