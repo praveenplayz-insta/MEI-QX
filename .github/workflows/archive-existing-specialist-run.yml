@@ -1,0 +1,94 @@
+name: Archive an existing MEI-QX specialist run
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Completed GitHub Actions run ID containing the specialist artifact"
+        required: true
+        default: "50439573029"
+        type: string
+      artifact_name:
+        description: "Exact Actions artifact name to preserve"
+        required: true
+        default: "meiqx-cpu-training-state"
+        type: string
+      specialist:
+        description: "Specialist role stored in the selected artifact"
+        required: true
+        default: "coding"
+        type: choice
+        options:
+          - coding
+          - reviewer
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  archive-specialist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out MEI-QX
+        uses: actions/checkout@v4
+
+      - name: Download the selected completed training artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          path: archive_state
+
+      - name: Validate and package the specialist adapter
+        env:
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SPECIALIST: ${{ inputs.specialist }}
+        run: |
+          set -euo pipefail
+          test -s "archive_state/output/final_adapter/adapter_config.json"
+          test -s "archive_state/output/final_adapter/adapter_model.safetensors"
+          test -s "archive_state/output/training_report.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          report = json.loads(Path("archive_state/output/training_report.json").read_text())
+          expected = os.environ["SPECIALIST"]
+          if report.get("task_role") != expected:
+              raise SystemExit(
+                  f"Artifact role mismatch: expected {expected!r}, got {report.get('task_role')!r}"
+              )
+          if report.get("status") != "training_completed":
+              raise SystemExit("Only fully completed specialist runs can be archived as final releases.")
+          print("Validated completed role:", expected)
+          print("Completed steps:", report.get("training", {}).get("global_step"))
+          PY
+
+          mkdir -p release
+          cd archive_state
+          zip -qr "$GITHUB_WORKSPACE/release/meiqx-${SPECIALIST}-specialist-adapter.zip" output/final_adapter
+          cp output/training_report.json "$GITHUB_WORKSPACE/release/"
+          cp output/training_config_used.json "$GITHUB_WORKSPACE/release/"
+          cp output/evaluation_before.json "$GITHUB_WORKSPACE/release/"
+          cp output/evaluation_after.json "$GITHUB_WORKSPACE/release/"
+          manifest="$(find . -maxdepth 1 -name '*.manifest.json' -type f | head -n 1)"
+          if [ -n "$manifest" ]; then
+            cp "$manifest" "$GITHUB_WORKSPACE/release/dataset-manifest.json"
+          fi
+          cd "$GITHUB_WORKSPACE"
+          tag="meiqx-${SPECIALIST}-preserved-${SOURCE_RUN_ID}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* \
+              --target "$GITHUB_SHA" \
+              --title "MEI-QX ${SPECIALIST} Specialist preserved run ${SOURCE_RUN_ID}" \
+              --notes "Archived adapter and training evidence from completed Actions run ${SOURCE_RUN_ID}. The adapter remains separate from all other specialist adapters." \
+              --prerelease
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
