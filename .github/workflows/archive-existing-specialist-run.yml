@@ -45,6 +45,7 @@ jobs:
 
       - name: Validate and package the specialist adapter
         env:
+          GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           SPECIALIST: ${{ inputs.specialist }}
         run: |
