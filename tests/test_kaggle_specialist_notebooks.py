@@ -46,7 +46,7 @@ class KaggleSpecialistNotebookTests(unittest.TestCase):
                 self.assertIn('fetch", "origin", "main"', source)
                 self.assertIn('reset", "--hard", "origin/main"', source)
                 self.assertIn('if "warmup_ratio" in parameters:', source)
-                self.assertIn('RUN_TRAINING', source) if role == "coding" else self.assertIn('meiqx-train", "run"', source)
+                self.assertIn('meiqx-train", "run"', source)
                 self.assertIn('"training_method": "lora_cpu"', source)
 
     def test_training_arguments_omits_warmup_when_api_does_not_support_it(self):
