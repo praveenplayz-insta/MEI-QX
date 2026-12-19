@@ -216,8 +216,10 @@ def _make_training_arguments(TrainingArguments, config, output_dir, bf16, *, cpu
         "seed": config["seed"],
         "data_seed": config["seed"],
         "max_grad_norm": 0.3,
-        "warmup_ratio": 0.03,
     }
+    # Transformers versions differ: pass warmup_ratio only when supported.
+    if "warmup_ratio" in parameters:
+        kwargs["warmup_ratio"] = 0.03
     evaluation_key = "eval_strategy" if "eval_strategy" in parameters else "evaluation_strategy"
     kwargs[evaluation_key] = "epoch"
     if "gradient_checkpointing_kwargs" in parameters:
