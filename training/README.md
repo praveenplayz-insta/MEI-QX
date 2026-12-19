@@ -115,3 +115,20 @@ A Q4_K_M file is not guaranteed to fit a 6 GB phone. Android memory available to
 - The trainer uses deterministic greedy generation on the same held-out validation prompts before and after fine-tuning. These metrics are a narrow diagnostic, not a general intelligence score or correctness guarantee.
 - Small datasets can overfit. Evaluate on a separate untouched test set and inspect task-specific performance before accepting an adapter.
 - GitHub Actions run CPU unit tests only. They do not train or export full models. Real training/export still need to be run in the target GPU/host environment.
+
+
+## GitHub-only Reviewer Specialist training
+
+The supported Reviewer training path is GitHub Actions, not a hosted notebook session. Start **Actions → MEI-QX Reviewer Specialist CPU training → Run workflow** after this change is merged to `main`. The default run uses the existing `Qwen/Qwen2.5-Coder-0.5B-Instruct` base model, CPU LoRA, one epoch, and up to 1,000 curated examples from the dedicated `irfanalee/github-code-review-full` conversation dataset.
+
+The Reviewer dataset is prepared by `meiqx-dataset prepare-reviewer`. Preparation checks the dataset card's Apache-2.0 declaration, pins the resolved dataset commit, filters malformed or non-review prompts, filters duplicate prompts and obvious secret assignments, and records the JSONL SHA-256 in a manifest. These automated filters do not prove that a review comment is correct. Preserve upstream attribution and check source-repository licensing before redistributing derivatives.
+
+The Reviewer workflow shares the repository-wide `meiqx-cpu-specialist-training` concurrency group with the Coding workflow. Only one specialist training run can use the hosted CPU runner at a time. Each run saves its Trainer checkpoint, dataset, config, adapter and report in a 14-day Actions artifact. Incomplete runs automatically queue a continuation using that artifact. A completed run also publishes its final adapter, evaluation reports and dataset manifest as a **pre-release GitHub Release**, which is the durable copy; the Actions artifact is a recovery copy.
+
+The final adapter remains a separate Reviewer LoRA adapter. It is not merged with the Coding adapter, and neither adapter changes the base model weights. The initial held-out evaluation is a narrow diagnostic, not a general code-review benchmark. Test both specialists against a separate, human-reviewed benchmark before integrating them into live routing.
+
+### Preserve the already-completed Coding run
+
+The completed Coding training run `50439573029` has an Actions artifact named `meiqx-cpu-training-state`. Its current retention deadline is **2 January 2027**. Before that date, run **Actions → Archive an existing MEI-QX specialist run → Run workflow**, keep the default run ID `50439573029`, artifact name `meiqx-cpu-training-state`, and specialist `coding`. The workflow validates the role and completion report before publishing the adapter and evidence as a durable GitHub Release asset. Do not use that archive workflow for an incomplete or mismatched run.
+
+The old Kaggle notebooks are retained only as historical reference. They are not part of the supported training process for this project.

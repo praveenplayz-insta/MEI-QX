@@ -25,7 +25,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 concurrency:
@@ -177,6 +177,32 @@ jobs:
           path: training_state/
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Publish completed Coding adapter as a durable GitHub Release asset
+        if: ${{ success() && steps.progress.outputs.complete == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cd training_state/output
+          zip -qr "$GITHUB_WORKSPACE/release/meiqx-coding-specialist-adapter.zip" final_adapter
+          cp training_report.json "$GITHUB_WORKSPACE/release/"
+          cp evaluation_before.json "$GITHUB_WORKSPACE/release/"
+          cp evaluation_after.json "$GITHUB_WORKSPACE/release/"
+          cp "$GITHUB_WORKSPACE/training_state/dataset.jsonl.manifest.json" "$GITHUB_WORKSPACE/release/dataset-manifest.json"
+          cd "$GITHUB_WORKSPACE"
+          tag="meiqx-coding-${GITHUB_RUN_ID}"
+          gh release create "$tag" \
+            release/meiqx-coding-specialist-adapter.zip \
+            release/training_report.json \
+            release/evaluation_before.json \
+            release/evaluation_after.json \
+            release/dataset-manifest.json \
+            --target "$GITHUB_SHA" \
+            --title "MEI-QX Coding Specialist ${GITHUB_RUN_ID}" \
+            --notes "Separate Coding LoRA adapter. Base model: Qwen/Qwen2.5-Coder-0.5B-Instruct. Dataset revision and SHA-256 are recorded in dataset-manifest.json. This is an experimental specialist adapter, not a standalone model or a general intelligence benchmark." \
+            --prerelease
 
       - name: Automatically continue from the saved checkpoint
         if: ${{ success() && steps.progress.outputs.complete == 'false' && steps.progress.outputs.status == 'checkpoint_saved_resume_available' }}
