@@ -85,7 +85,8 @@ def normalise_reviewer_example(row, index, seen_prompts=None):
         return None, "too_short"
     if len(prompt) > _MAX_PROMPT_CHARS or len(completion) > _MAX_COMPLETION_CHARS:
         return None, "too_long"
-    if not _REVIEW_CUE.search(prompt):
+    user_request = "\n\n".join(user_parts)
+    if not _REVIEW_CUE.search(user_request):
         return None, "not_review_related"
     if _SECRET_ASSIGNMENT.search(prompt + "\n" + completion):
         return None, "possible_secret_filtered"
