@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       max_examples:
-        description: "Maximum curated review examples (start with 1000)"
+        description: "Maximum curated examples from the cleaned review-training split (up to 8000)"
         required: true
-        default: "1000"
+        default: "8000"
         type: string
       max_scan:
-        description: "Maximum source records to inspect"
+        description: "Maximum cleaned training records to inspect"
         required: true
-        default: "500000"
+        default: "10000"
         type: string
       epochs:
         description: "Number of passes over the pinned training set"
@@ -19,9 +19,9 @@ on:
         default: "1"
         type: string
       time_budget_minutes:
-        description: "Training time per job before saving a resumable checkpoint (max 300)"
+        description: "Training-loop minutes per job; 300 minutes leaves one hour for setup and saving inside the six-hour job limit"
         required: true
-        default: "240"
+        default: "300"
         type: string
       resume_run_id:
         description: "Previous run ID for automatic continuation (leave blank for a new training)"
@@ -41,7 +41,7 @@ concurrency:
 jobs:
   train-reviewer-specialist:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 360
     env:
       HF_HOME: ${{ github.workspace }}/.hf-cache
       TOKENIZERS_PARALLELISM: "false"

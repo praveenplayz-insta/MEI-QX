@@ -14,6 +14,21 @@ def _row(prompt="Please review this Python code and identify any bugs or improve
 
 
 class ReviewerCurationTests(unittest.TestCase):
+    def test_accepts_published_cleaned_huggingface_conversation_shape(self):
+        row = {
+            "messages": [
+                {"role": "system", "content": "You are a careful code reviewer. Explain actionable findings."},
+                {"role": "user", "content": "Review this Python code and identify correctness bugs, edge cases, and maintainability problems:\\n\\n```python\\ndef add(a, b): return a + b\\n```"},
+                {"role": "assistant", "content": "The function does not validate input types. Consider checking that both arguments are numeric and add tests for unsupported values."},
+            ],
+            "_meta": {"repo": "example/project", "pr_number": 123},
+        }
+        example, reason = normalise_reviewer_example(row, 19, set())
+        self.assertIsNone(reason)
+        self.assertEqual(example["role"], "reviewer")
+        self.assertIn("Review this Python code", example["prompt"])
+        self.assertIn("does not validate input types", example["completion"])
+
     def test_normalises_chat_record_to_reviewer_role(self):
         example, reason = normalise_reviewer_example(_row(), 7, set())
         self.assertIsNone(reason)

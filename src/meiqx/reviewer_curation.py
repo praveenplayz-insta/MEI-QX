@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 PUBLIC_DATASET_ID = "irfanalee/github-code-review-full"
-DATASET_FILENAME = "all_examples.json"
+DATASET_FILENAME = "processed/train_cleaned.jsonl"
 EXPECTED_LICENSE = "apache-2.0"
 DATASET_CARD_URL = f"https://huggingface.co/datasets/{PUBLIC_DATASET_ID}"
 _MAX_EXAMPLES = 100_000
