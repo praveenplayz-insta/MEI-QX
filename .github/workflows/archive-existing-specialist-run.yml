@@ -91,5 +91,3 @@ jobs:
               --notes "Archived adapter and training evidence from completed Actions run ${SOURCE_RUN_ID}. The adapter remains separate from all other specialist adapters." \
               --prerelease
           fi
-        env:
-          GH_TOKEN: ${{ github.token }}
