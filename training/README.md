@@ -132,3 +132,14 @@ The final adapter remains a separate Reviewer LoRA adapter. It is not merged wit
 The completed Coding training run `50439573029` has an Actions artifact named `meiqx-cpu-training-state`. Its current retention deadline is **2 January 2027**. Before that date, run **Actions → Archive an existing MEI-QX specialist run → Run workflow**, keep the default run ID `50439573029`, artifact name `meiqx-cpu-training-state`, and specialist `coding`. The workflow validates the role and completion report before publishing the adapter and evidence as a durable GitHub Release asset. Do not use that archive workflow for an incomplete or mismatched run.
 
 The old Kaggle notebooks are retained only as historical reference. They are not part of the supported training process for this project.
+
+
+## GitHub-only Coordinator Specialist training
+
+A dedicated CPU workflow is available at **Actions → MEI-QX Coordinator Specialist CPU training → Run workflow**. The default run creates 1,600 deterministic synthetic routing examples (400 for each allow-listed workflow: coding-review, research-synthesis, math-solve and design-brief), then fine-tunes a separate Qwen/Qwen2.5-Coder-0.5B-Instruct LoRA adapter using full-precision CPU LoRA. It does not overwrite or merge the Coding or Reviewer adapters.
+
+The default Trainer-loop budget is 300 minutes per job, with a six-hour total job ceiling. If the trainer saves a resumable checkpoint before completing the epoch, the workflow uploads the complete state and automatically dispatches a continuation run. The workflow shares the `meiqx-cpu-specialist-training` concurrency group with Coding and Reviewer training so these jobs do not train simultaneously.
+
+**Dataset limitation:** the initial Coordinator dataset is generated from transparent templates in the workflow, not collected from real user requests. It is a routing-behavior bootstrap set, not a general reasoning dataset. Template similarity can cause overfitting. The adapter must pass a separately authored, manually reviewed routing test set before it is wired into the production coordinator. Training completion alone does not establish routing accuracy or make it safe to replace the existing coordinator.
+
+Completed adapters, before/after evaluation reports, training report and dataset manifest are published as a durable GitHub pre-release. Actions artifacts are retained for 14 days as recovery copies. The adapter is a LoRA adapter for the specified base model, not a standalone model.
