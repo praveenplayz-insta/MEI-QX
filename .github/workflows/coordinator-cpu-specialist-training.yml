@@ -1,0 +1,337 @@
+name: MEI-QX Coordinator Specialist CPU training
+
+on:
+  workflow_dispatch:
+    inputs:
+      examples_per_workflow:
+        description: "Synthetic routing examples per allow-listed workflow (100–1000)"
+        required: true
+        default: "400"
+        type: string
+      epochs:
+        description: "Training epochs (0.5–2)"
+        required: true
+        default: "1"
+        type: string
+      time_budget_minutes:
+        description: "Trainer-loop minutes per job; maximum 300, leaving one hour for setup and checkpoint upload"
+        required: true
+        default: "300"
+        type: string
+      resume_run_id:
+        description: "Previous run ID for automatic continuation (leave blank for a new training)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+# Shares the same lock group as Coding and Reviewer training.
+concurrency:
+  group: meiqx-cpu-specialist-training
+  cancel-in-progress: false
+
+jobs:
+  train-coordinator-specialist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      HF_HOME: ${{ github.workspace }}/.hf-cache
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+    steps:
+      - name: Check out MEI-QX
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Restore Hugging Face model cache
+        uses: actions/cache@v4
+        with:
+          path: .hf-cache
+          key: meiqx-qwen25-coder-05b-cpu-v1
+
+      - name: Install CPU training dependencies
+        run: python -m pip install -e ".[training-cpu]"
+
+      - name: Restore previous Coordinator training state
+        if: ${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: meiqx-coordinator-cpu-training-state
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.resume_run_id }}
+          path: training_state
+
+      - name: Generate deterministic Coordinator routing dataset and config
+        if: ${{ inputs.resume_run_id == '' }}
+        env:
+          EXAMPLES_PER_WORKFLOW: ${{ inputs.examples_per_workflow }}
+          EPOCHS: ${{ inputs.epochs }}
+          TIME_BUDGET: ${{ inputs.time_budget_minutes }}
+        run: |
+          set -euo pipefail
+          mkdir -p training_state
+          python - <<'PY'
+          import hashlib, json, os, random
+          from pathlib import Path
+
+          count = int(os.environ["EXAMPLES_PER_WORKFLOW"])
+          epochs = float(os.environ["EPOCHS"])
+          budget = int(os.environ["TIME_BUDGET"])
+          if not 100 <= count <= 1000:
+              raise SystemExit("EXAMPLES_PER_WORKFLOW must be 100–1000")
+          if not 0.5 <= epochs <= 2:
+              raise SystemExit("EPOCHS must be 0.5–2")
+          if not 30 <= budget <= 300:
+              raise SystemExit("TIME_BUDGET must be 30–300 minutes")
+
+          routes = {
+            "coding-review": {
+              "tasks": [
+                "write and test a Python utility", "debug a failing application",
+                "implement a REST API endpoint", "review a pull request for bugs",
+                "refactor a module safely", "fix a database query",
+                "build a command-line application", "add automated unit tests",
+                "diagnose a deployment error", "improve code security"
+              ],
+              "target": "Use the coding specialist to implement or debug the solution, then have the independent reviewer check correctness, security, edge cases and maintainability."
+            },
+            "research-synthesis": {
+              "tasks": [
+                "research a technical topic using evidence", "compare two software architectures",
+                "summarize a scientific subject", "investigate a technology trend",
+                "prepare a fact-checked research brief", "compare public documentation",
+                "identify evidence and uncertainty", "synthesize several technical viewpoints",
+                "research a product category", "prepare a structured literature overview"
+              ],
+              "target": "Use the research specialist to organize claims and evidence, then the reasoning specialist to audit gaps and synthesize the findings."
+            },
+            "math-solve": {
+              "tasks": [
+                "solve an algebra problem step by step", "calculate a probability",
+                "derive a calculus result", "solve a digital electronics problem",
+                "verify a numerical calculation", "work through a statistics question",
+                "solve a physics equation", "simplify a mathematical expression",
+                "analyze a discrete mathematics problem", "check a unit conversion calculation"
+              ],
+              "target": "Use the mathematics specialist to solve the problem, then the solution reviewer to verify each step, calculation and unit."
+            },
+            "design-brief": {
+              "tasks": [
+                "design a mobile application screen", "create a website visual direction",
+                "plan a product dashboard layout", "prepare a brand identity brief",
+                "design a poster composition", "specify a user onboarding experience",
+                "create a responsive interface concept", "plan a visual storytelling sequence",
+                "define a design system", "prepare an accessible interface specification"
+              ],
+              "target": "Use the design specialist to produce a structured design brief covering layout, hierarchy, visual style, constraints and implementation notes."
+            }
+          }
+          audiences = [
+            "for a beginner", "for a production project", "with clear acceptance criteria",
+            "with attention to reliability", "under a limited time budget",
+            "with security and accessibility in mind", "for a small development team",
+            "with concise explanations", "including edge cases", "with practical examples",
+            "for an existing codebase", "without assuming paid services", "with a maintainable result",
+            "and explain important trade-offs", "with a verification checklist", "for a mobile-first workflow",
+            "using open-source tools where possible", "with a clear step-by-step plan",
+            "while preserving existing behavior", "and identify unresolved assumptions"
+          ]
+          phrasings = [
+            "Please help me {task} {audience}.",
+            "I need you to {task} {audience}.",
+            "My current goal is to {task} {audience}.",
+            "Can you plan and handle how to {task} {audience}?",
+            "Assign the right specialist to {task} {audience}."
+          ]
+
+          records = []
+          index = 0
+          for workflow, spec in routes.items():
+            candidates = []
+            for task in spec["tasks"]:
+              for audience in audiences:
+                for phrasing in phrasings:
+                  request = phrasing.format(task=task, audience=audience)
+                  candidates.append(request)
+            random.Random(42 + len(workflow)).shuffle(candidates)
+            for request in candidates[:count]:
+              index += 1
+              prompt = (
+                "You are the MEI-QX coordinator. Choose exactly one workflow from this allow-list: "
+                "coding-review, research-synthesis, math-solve, design-brief. "
+                "Return only a JSON object with keys workflow and task. "
+                "Preserve the user's goal in a concise task description.\n\n"
+                "User request: " + request
+              )
+              completion = json.dumps(
+                {"workflow": workflow, "task": request},
+                ensure_ascii=False, separators=(",", ":")
+              )
+              records.append({
+                "id": f"coord-{index:05d}", "role": "coordinator",
+                "prompt": prompt, "completion": completion
+              })
+
+          random.Random(20261220).shuffle(records)
+          path = Path("training_state/coordinator_dataset.jsonl")
+          with path.open("w", encoding="utf-8", newline="\n") as stream:
+            for row in records:
+              stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+          digest = hashlib.sha256(path.read_bytes()).hexdigest()
+          manifest = {
+            "schema_version": 1, "status": "prepared",
+            "dataset_kind": "deterministic_synthetic_workflow_routing",
+            "workflow_names": list(routes),
+            "examples_per_workflow": count,
+            "examples_written": len(records),
+            "seed": 20261220,
+            "sha256": digest,
+            "notes": [
+              "Examples are generated from transparent templates; no external dataset is used.",
+              "This is a routing-behavior bootstrap dataset, not evidence of general reasoning quality.",
+              "Template similarity can cause overfitting. Independent, manually authored held-out routing tests are required before deployment."
+            ]
+          }
+          Path("training_state/coordinator_dataset.jsonl.manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+
+          template = json.loads(Path("training/configs/reviewer-cpu.example.json").read_text())
+          template.update({
+            "base_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+            "role": "coordinator",
+            "dataset_path": str(path.resolve()),
+            "output_dir": str(Path("training_state/output").resolve()),
+            "lock_file": str(Path("training_state/meiqx-training.lock").resolve()),
+            "training_method": "lora_cpu",
+            "load_in_4bit": False,
+            "max_seq_length": 512,
+            "num_train_epochs": epochs,
+            "learning_rate": 0.0001,
+            "per_device_train_batch_size": 1,
+            "gradient_accumulation_steps": 4,
+            "lora_r": 8,
+            "lora_alpha": 16,
+            "max_eval_samples": 64,
+            "max_new_tokens": 160,
+            "time_budget_minutes": budget,
+            "resume_from_checkpoint": "auto"
+          })
+          Path("training_state/config.json").write_text(
+            json.dumps(template, indent=2) + "\n", encoding="utf-8"
+          )
+          print(f"Prepared {len(records)} coordinator examples; SHA256={digest}")
+          PY
+
+      - name: Verify Coordinator dataset and CPU training configuration
+        run: |
+          set -euo pipefail
+          test -s training_state/coordinator_dataset.jsonl
+          test -s training_state/coordinator_dataset.jsonl.manifest.json
+          test -s training_state/config.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("training_state/coordinator_dataset.jsonl.manifest.json").read_text())
+          config = json.loads(Path("training_state/config.json").read_text())
+          if config.get("role") != "coordinator":
+              raise SystemExit("Refusing to run a non-coordinator configuration.")
+          if config.get("base_model") != "Qwen/Qwen2.5-Coder-0.5B-Instruct":
+              raise SystemExit("Unexpected Coordinator base model.")
+          if config.get("training_method") != "lora_cpu" or config.get("load_in_4bit") is not False:
+              raise SystemExit("Coordinator workflow must use full-precision CPU LoRA.")
+          if manifest.get("examples_written", 0) < 400:
+              raise SystemExit("Coordinator dataset is unexpectedly small.")
+          print("Coordinator dataset examples:", manifest["examples_written"])
+          print("Dataset SHA256:", manifest["sha256"])
+          PY
+          meiqx-train validate --config training_state/config.json
+          meiqx-train run --config training_state/config.json --dry-run
+
+      - name: Train or resume the Coordinator Specialist
+        run: |
+          set -euo pipefail
+          meiqx-train run --config training_state/config.json
+
+      - name: Read Coordinator training progress
+        id: progress
+        if: ${{ always() && hashFiles('training_state/output/training_report.json') != '' }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          report = json.loads(Path("training_state/output/training_report.json").read_text())
+          print("complete=" + ("true" if report.get("status") == "training_completed" else "false"))
+          print("global_step=" + str(report.get("training", {}).get("global_step", 0)))
+          print("planned_steps=" + str(report.get("training", {}).get("planned_steps", 0)))
+          print("status=" + str(report.get("status", "unknown")))
+          PY
+          cat training_state/output/training_report.json
+
+      - name: Upload Coordinator dataset, config, adapter and resumable checkpoint
+        if: ${{ always() && hashFiles('training_state/**') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: meiqx-coordinator-cpu-training-state
+          path: training_state/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Publish completed Coordinator adapter as a durable GitHub Release asset
+        if: ${{ success() && steps.progress.outputs.complete == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cd training_state/output
+          zip -qr "$GITHUB_WORKSPACE/release/meiqx-coordinator-specialist-adapter.zip" final_adapter
+          cp training_report.json "$GITHUB_WORKSPACE/release/"
+          cp evaluation_before.json "$GITHUB_WORKSPACE/release/"
+          cp evaluation_after.json "$GITHUB_WORKSPACE/release/"
+          cp "$GITHUB_WORKSPACE/training_state/coordinator_dataset.jsonl.manifest.json" "$GITHUB_WORKSPACE/release/dataset-manifest.json"
+          cd "$GITHUB_WORKSPACE"
+          tag="meiqx-coordinator-$GITHUB_RUN_ID"
+          gh release create "$tag" \
+            release/meiqx-coordinator-specialist-adapter.zip \
+            release/training_report.json \
+            release/evaluation_before.json \
+            release/evaluation_after.json \
+            release/dataset-manifest.json \
+            --target "$GITHUB_SHA" \
+            --title "MEI-QX Coordinator Specialist $GITHUB_RUN_ID" \
+            --notes "Experimental Coordinator LoRA adapter based on Qwen/Qwen2.5-Coder-0.5B-Instruct. Dataset manifest records the synthetic routing template recipe and SHA-256. This is not a standalone model or proof of general reasoning quality." \
+            --prerelease
+
+      - name: Automatically continue from the saved Coordinator checkpoint
+        if: ${{ success() && steps.progress.outputs.complete == 'false' && steps.progress.outputs.status == 'checkpoint_saved_resume_available' }}
+        uses: actions/github-script@v7
+        env:
+          EXAMPLES_PER_WORKFLOW: ${{ inputs.examples_per_workflow }}
+          EPOCHS: ${{ inputs.epochs }}
+          TIME_BUDGET: ${{ inputs.time_budget_minutes }}
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "coordinator-cpu-specialist-training.yml",
+              ref: "main",
+              inputs: {
+                examples_per_workflow: process.env.EXAMPLES_PER_WORKFLOW,
+                epochs: process.env.EPOCHS,
+                time_budget_minutes: process.env.TIME_BUDGET,
+                resume_run_id: String(context.runId)
+              }
+            });
+            core.notice("Coordinator training is incomplete. A continuation run has been queued from the saved checkpoint artifact.");
