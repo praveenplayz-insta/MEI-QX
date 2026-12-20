@@ -6,12 +6,12 @@ on:
       examples_per_workflow:
         description: "Synthetic routing examples per allow-listed workflow (100–1000)"
         required: true
-        default: "400"
+        default: "1000"
         type: string
       epochs:
         description: "Training epochs (0.5–2)"
         required: true
-        default: "1"
+        default: "2"
         type: string
       time_budget_minutes:
         description: "Trainer-loop minutes per job; maximum 300, leaving one hour for setup and checkpoint upload"
