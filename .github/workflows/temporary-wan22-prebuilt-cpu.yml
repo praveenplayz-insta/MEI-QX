@@ -1,0 +1,116 @@
+name: WAN 2.2 TI2V-5B CPU test using official prebuilt engine
+
+on:
+  push:
+    branches:
+      - temp/wan22-prebuilt-cpu-20261224
+
+permissions:
+  contents: read
+
+jobs:
+  wan22-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - name: Download latest stable-diffusion.cpp CPU release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p engine models output
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o engine/stable-diffusion-cpu.zip \
+            "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          unzip -q engine/stable-diffusion-cpu.zip -d engine/unpacked
+          CLI="$(find engine/unpacked -type f -name sd-cli -print -quit)"
+          test -n "$CLI"
+          chmod +x "$CLI"
+          echo "SDCLI=$GITHUB_WORKSPACE/$CLI" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/$(dirname "$CLI"):$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          "$CLI" --help > output/sd-cli-help.txt 2>&1 || true
+          echo "Found CLI at $CLI"
+          ldd "$CLI" | tee output/engine-dependencies.txt
+
+      - name: Download model components in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/Wan2.2-TI2V-5B-Q4_0.gguf \
+            "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/main/Wan2.2-TI2V-5B-Q4_0.gguf?download=true" &
+          P1=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/umt5-xxl-encoder-Q3_K_S.gguf \
+            "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q3_K_S.gguf?download=true" &
+          P2=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/wan2.2_vae.safetensors \
+            "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan2.2_vae.safetensors?download=true" &
+          P3=$!
+          wait "$P1"
+          wait "$P2"
+          wait "$P3"
+          echo "=== Downloaded model files ==="
+          ls -lh models
+          echo "fcf40dd62cb5e15556eef5f975700ab0b071aacd1939607689276e88f81ba463  models/Wan2.2-TI2V-5B-Q4_0.gguf" | sha256sum --check
+          echo "f64f8d6dc4d8a24276df69d0ccea789aae686f7417950a41e6568c30cb478a5c  models/umt5-xxl-encoder-Q3_K_S.gguf" | sha256sum --check
+          echo "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156  models/wan2.2_vae.safetensors" | sha256sum --check
+
+      - name: Record memory before generation
+        shell: bash
+        run: |
+          free -h | tee output/memory-before.txt
+          df -h / | tee output/disk-before.txt
+
+      - name: Generate 17-frame football video on CPU
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout 165m "$SDCLI" \
+            -M vid_gen \
+            --diffusion-model models/Wan2.2-TI2V-5B-Q4_0.gguf \
+            --vae models/wan2.2_vae.safetensors \
+            --t5xxl models/umt5-xxl-encoder-Q3_K_S.gguf \
+            -p "A cinematic football story, a young talented footballer in a deep blue kit accelerates while dribbling a football across a real grass pitch at golden hour, close tracking camera moving alongside him, natural athletic running, realistic body mechanics, stadium crowd softly blurred in the background, dramatic sports cinematography, detailed realistic lighting, fluid action." \
+            -n "still image, frozen pose, slideshow, low quality, blurry, distorted anatomy, extra limbs, extra fingers, text, watermark, logo" \
+            --cfg-scale 6.0 \
+            --sampling-method euler \
+            --steps 2 \
+            --flow-shift 3.0 \
+            -W 256 -H 256 \
+            --video-frames 17 --fps 8 \
+            --temporal-tiling --vae-tiling --vae-tile-size 256x256 \
+            --extra-tiling-args "temporal_tile_frames=4,temporal_decode_frames=1" \
+            --offload-to-cpu \
+            -s 1234 \
+            -o output/wan22_football_test.avi \
+            -v 2>&1 | tee output/generation.log
+          test -s output/wan22_football_test.avi
+
+      - name: Verify output and make MP4 preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_test.avi | tee output/video_info.json
+          ffmpeg -y -i output/wan22_football_test.avi -an -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p output/wan22_football_test.mp4
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_test.mp4 | tee output/mp4_info.json
+          free -h | tee output/memory-after.txt
+          tar -czf wan22-cpu-test-results.tar.gz output
+          ls -lh output/wan22_football_test.mp4 wan22-cpu-test-results.tar.gz
+
+      - name: Upload real video and diagnostic logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: wan22-ti2v5b-cpu-video-test
+          path: |
+            output/wan22_football_test.mp4
+            output/wan22_football_test.avi
+            output/generation.log
+            output/video_info.json
+            output/mp4_info.json
+            output/engine-dependencies.txt
+            output/memory-before.txt
+            output/memory-after.txt
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 2
