@@ -1,0 +1,52 @@
+name: Temporary WAN 2.2 runner capacity test
+
+on:
+  push:
+    branches:
+      - temp/wan22-cpu-test-20261224
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect CPU memory and storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wan22-runner-report
+          {
+            echo "date_utc=$(date -u +%FT%TZ)"
+            echo
+            echo "=== CPU ==="
+            lscpu
+            echo
+            echo "=== MEMORY ==="
+            free -h
+            cat /proc/meminfo | head -20
+            echo
+            echo "=== DISK ==="
+            df -h /
+            echo
+            echo "=== OS ==="
+            cat /etc/os-release
+            echo
+            echo "=== GPU ==="
+            if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi; else echo "No nvidia-smi / no visible NVIDIA GPU"; fi
+            echo
+            echo "=== PYTHON ==="
+            python3 --version
+            echo
+            echo "=== NETWORK HEADERS (Hugging Face) ==="
+            curl -IL --max-time 20 https://huggingface.co 2>&1 | tail -20 || true
+          } | tee wan22-runner-report/report.txt
+
+      - name: Upload runner report
+        uses: actions/upload-artifact@v4
+        with:
+          name: wan22-runner-capacity-report
+          path: wan22-runner-report/report.txt
+          retention-days: 1
