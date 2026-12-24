@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  download-and-package:
+  download-split-and-package:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p model-transfer
+          mkdir -p model-transfer/parts
           URL="https://huggingface.co/samoudi/sd-turbo-gguf/resolve/main/sd_turbo_q4_0.gguf?download=true"
           curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
             --output model-transfer/sd_turbo_q4_0.gguf "$URL"
@@ -26,17 +26,92 @@ jobs:
           echo "Downloaded bytes: $ACTUAL_BYTES"
           test "$ACTUAL_BYTES" = "$EXPECTED_BYTES"
 
-      - name: Verify model checksum
+      - name: Verify original model checksum
         shell: bash
         run: |
           set -euo pipefail
           echo "d069ef2b2d3d5c2465662d706c242a1016db56163c109bd7e3008a94cdd00359  model-transfer/sd_turbo_q4_0.gguf" | sha256sum --check
 
-      - name: Upload model as temporary artifact
+      - name: Split into eight transfer chunks and verify reassembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          split -b 240M --numeric-suffixes=0 --suffix-length=2 \
+            model-transfer/sd_turbo_q4_0.gguf model-transfer/parts/part-
+          test "$(find model-transfer/parts -maxdepth 1 -type f | wc -l)" -eq 8
+          cat model-transfer/parts/part-* > model-transfer/reassembled-check.gguf
+          cmp model-transfer/sd_turbo_q4_0.gguf model-transfer/reassembled-check.gguf
+          rm model-transfer/reassembled-check.gguf
+          ls -lh model-transfer/parts/
+
+      - name: Upload model chunk 00
         uses: actions/upload-artifact@v4
         with:
-          name: sd-turbo-q4-gguf-transfer
-          path: model-transfer/sd_turbo_q4_0.gguf
+          name: sd-turbo-q4-chunk-00
+          path: model-transfer/parts/part-00
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 01
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-01
+          path: model-transfer/parts/part-01
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 02
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-02
+          path: model-transfer/parts/part-02
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 03
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-03
+          path: model-transfer/parts/part-03
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 04
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-04
+          path: model-transfer/parts/part-04
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 05
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-05
+          path: model-transfer/parts/part-05
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 06
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-06
+          path: model-transfer/parts/part-06
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload model chunk 07
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-chunk-07
+          path: model-transfer/parts/part-07
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
