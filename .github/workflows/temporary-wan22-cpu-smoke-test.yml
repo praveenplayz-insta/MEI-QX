@@ -1,0 +1,91 @@
+name: Temporary WAN 2.2 TI2V-5B CPU smoke test
+
+on:
+  push:
+    branches:
+      - temp/wan22-cpu-test-20261224
+
+permissions:
+  contents: read
+
+jobs:
+  wan22-cpu-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout stable-diffusion.cpp with submodules
+        uses: actions/checkout@v6
+        with:
+          repository: leejet/stable-diffusion.cpp
+          ref: master
+          submodules: recursive
+          path: stable-diffusion.cpp
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libssl-dev curl ffmpeg
+
+      - name: Build CPU inference engine
+        working-directory: stable-diffusion.cpp
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF
+          cmake --build build --parallel 4
+
+      - name: Download quantized WAN 2.2 model components
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p models
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/wan22_ti2v_q4_0.gguf \
+            "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/main/Wan2.2-TI2V-5B-Q4_0.gguf?download=true"
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/umt5_q3_k_s.gguf \
+            "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q3_K_S.gguf?download=true"
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/wan22_vae.safetensors \
+            "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan2.2_vae.safetensors?download=true"
+          ls -lh models
+          test -s models/wan22_ti2v_q4_0.gguf
+          test -s models/umt5_q3_k_s.gguf
+          test -s models/wan22_vae.safetensors
+
+      - name: Generate tiny 17-frame WAN 2.2 CPU test
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p output
+          ./stable-diffusion.cpp/build/bin/sd-cli \
+            -M vid_gen \
+            --diffusion-model models/wan22_ti2v_q4_0.gguf \
+            --vae models/wan22_vae.safetensors \
+            --t5xxl models/umt5_q3_k_s.gguf \
+            -p "A cinematic close-up of a young football player in a blue kit sprinting with a football across a sunlit outdoor football pitch, dynamic camera tracking, realistic motion, dramatic golden-hour lighting." \
+            --cfg-scale 6.0 \
+            --sampling-method euler \
+            --steps 2 \
+            --flow-shift 3.0 \
+            -W 256 -H 256 \
+            --video-frames 17 \
+            --offload-to-cpu \
+            -o output/wan22_cpu_test.avi \
+            -v 2>&1 | tee output/generation.log
+
+      - name: Verify video and upload result
+        run: |
+          set -euo pipefail
+          test -s output/wan22_cpu_test.avi
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_cpu_test.avi | tee output/video_info.json
+          cp output/generation.log output/runner_generation.log
+          tar -czf wan22-cpu-test-results.tar.gz output
+          ls -lh wan22-cpu-test-results.tar.gz
+
+      - name: Upload WAN 2.2 CPU test result
+        uses: actions/upload-artifact@v4
+        with:
+          name: wan22-cpu-test-video-and-logs
+          path: wan22-cpu-test-results.tar.gz
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
