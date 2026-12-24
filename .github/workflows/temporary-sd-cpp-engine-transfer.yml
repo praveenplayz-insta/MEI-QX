@@ -1,0 +1,33 @@
+name: Temporary stable-diffusion.cpp CPU engine transfer
+
+on:
+  push:
+    branches:
+      - temp/sd-turbo-model-transfer-20261224
+
+permissions:
+  contents: read
+
+jobs:
+  download-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download Linux x86-64 CPU release
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            --output stable-diffusion-cpu-linux.zip "$URL"
+          test "$(stat -c%s stable-diffusion-cpu-linux.zip)" = "35524816"
+          unzip -t stable-diffusion-cpu-linux.zip
+
+      - name: Upload CPU engine archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-diffusion-cpp-linux-cpu
+          path: stable-diffusion-cpu-linux.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
