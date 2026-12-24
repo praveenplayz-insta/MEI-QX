@@ -1,0 +1,42 @@
+name: Temporary SD-Turbo model transfer
+
+on:
+  push:
+    branches:
+      - temp/sd-turbo-model-transfer-20261224
+
+permissions:
+  contents: read
+
+jobs:
+  download-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Download SD-Turbo Q4 GGUF
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p model-transfer
+          URL="https://huggingface.co/samoudi/sd-turbo-gguf/resolve/main/sd_turbo_q4_0.gguf?download=true"
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            --output model-transfer/sd_turbo_q4_0.gguf "$URL"
+          ACTUAL_BYTES="$(stat -c%s model-transfer/sd_turbo_q4_0.gguf)"
+          EXPECTED_BYTES="1847909248"
+          echo "Downloaded bytes: $ACTUAL_BYTES"
+          test "$ACTUAL_BYTES" = "$EXPECTED_BYTES"
+
+      - name: Verify model checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "d069ef2b2d3d5c2465662d706c242a1016db56163c109bd7e3008a94cdd00359  model-transfer/sd_turbo_q4_0.gguf" | sha256sum --check
+
+      - name: Upload model as temporary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-turbo-q4-gguf-transfer
+          path: model-transfer/sd_turbo_q4_0.gguf
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
