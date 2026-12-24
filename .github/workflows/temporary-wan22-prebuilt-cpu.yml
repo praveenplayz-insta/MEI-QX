@@ -70,7 +70,7 @@ jobs:
           free -h | tee output/memory-before.txt
           df -h / | tee output/disk-before.txt
 
-      - name: Generate 17-frame football video on CPU
+      - name: Generate higher-quality vertical WAN football video on CPU
         shell: bash
         run: |
           set -o pipefail
@@ -83,15 +83,15 @@ jobs:
             -n "still image, frozen pose, slideshow, low quality, blurry, distorted anatomy, extra limbs, extra fingers, text, watermark, logo" \
             --cfg-scale 6.0 \
             --sampling-method euler \
-            --steps 2 \
+            --steps 8 \
             --flow-shift 3.0 \
-            -W 256 -H 256 \
+            -W 256 -H 448 \
             --video-frames 17 --fps 8 \
             --temporal-tiling --vae-tiling --vae-tile-size 256x256 \
             --extra-tiling-args "temporal_tile_frames=4,temporal_decode_frames=1" \
             --offload-to-cpu \
             -s 1234 \
-            -o output/wan22_football_test.avi \
+            -o output/wan22_football_vertical.avi \
             -v 2>&1 | tee output/generation.log
           test -s output/wan22_football_test.avi
 
@@ -112,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_test.avi | tee output/video_info.json
-          ffmpeg -y -i output/wan22_football_test.avi -an -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p output/wan22_football_test.mp4
+          ffmpeg -y -i output/wan22_football_test.avi -an -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p output/wan22_football_vertical.mp4
           ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_test.mp4 | tee output/mp4_info.json
           free -h | tee output/memory-after.txt
           tar -czf wan22-cpu-test-results.tar.gz output
