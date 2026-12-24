@@ -31,6 +31,14 @@ jobs:
           echo "Found CLI at $CLI"
           ldd "$CLI" | tee output/engine-dependencies.txt
 
+      - name: Install FFmpeg inspection and conversion tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffprobe -version
+          ffmpeg -version | head -3
+
       - name: Download model components in parallel
         shell: bash
         run: |
@@ -86,6 +94,18 @@ jobs:
             -o output/wan22_football_test.avi \
             -v 2>&1 | tee output/generation.log
           test -s output/wan22_football_test.avi
+
+      - name: Preserve generated AVI and raw inference log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wan22-ti2v5b-cpu-raw-output
+          path: |
+            output/wan22_football_test.avi
+            output/generation.log
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 2
 
       - name: Verify output and make MP4 preview
         shell: bash
