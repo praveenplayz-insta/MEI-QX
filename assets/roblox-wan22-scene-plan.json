@@ -1,0 +1,148 @@
+{
+  "title": "The Kingdom I Left — Roblox Football Story",
+  "output": {
+    "duration_seconds": 30,
+    "fps": 30,
+    "frames": 900,
+    "width": 720,
+    "height": 1280,
+    "aspect_ratio": "9:16",
+    "format": "mp4"
+  },
+  "source_reference": {
+    "video": "user-uploaded reference",
+    "duration_seconds": 73.620042,
+    "width": 720,
+    "height": 1280,
+    "fps": 30,
+    "anchor": "assets/roblox_style_anchor.jpg"
+  },
+  "model": {
+    "name": "FastWan2.2-TI2V-5B",
+    "quantization": "Q6_K",
+    "mode": "image-to-video",
+    "steps": 3,
+    "method": "lcm",
+    "cfg": 1,
+    "sigmas": [
+      1,
+      0.757,
+      0.522,
+      0
+    ]
+  },
+  "source_clips": {
+    "per_scene_frames": 33,
+    "fps": 16,
+    "width": 480,
+    "height": 832,
+    "scene_count": 15
+  },
+  "scenes": [
+    {
+      "id": "01",
+      "caption": "It began on these streets.",
+      "key": "streets",
+      "seed": 1701,
+      "prompt": "Vertical cinematic Roblox-style 3D animation, preserve the exact same blocky football avatar identity from the input image: dark spiky black hair, medium-brown skin, simple expressive Roblox face, short blocky proportions. Childhood scene on a dusty hometown street at golden hour, wearing a simple yellow and green number 10 football shirt and blue shorts, standing over a worn football, small houses and colourful bunting in the distance, warm sun flare, slow low-angle camera push-in, cinematic depth of field, polished game-cinematic render, fluid subtle body and camera motion."
+    },
+    {
+      "id": "02",
+      "caption": "But my dream was bigger.",
+      "key": "bigger",
+      "seed": 1702,
+      "prompt": "Same Roblox football avatar and consistent blocky character design, still wearing the yellow-green number 10 childhood kit. The avatar stands on a rooftop edge overlooking a vast city neighbourhood; far beyond the homes a gigantic floodlit football stadium glows on the horizon. Dramatic rising camera move from behind the avatar to reveal the stadium, warm sunset haze, tiny city details, cinematic 3D game animation, natural wind moving flags, fluid motion."
+    },
+    {
+      "id": "03",
+      "caption": "Every day, I kept going.",
+      "key": "going",
+      "seed": 1703,
+      "prompt": "Same Roblox avatar identity, yellow-green number 10 kit, training alone on a rough neighbourhood football pitch. Close low camera tracks quick feet dribbling around worn cones, then tilts up to determined face; dusty ground, small goal, late afternoon light, dynamic but believable movement, polished Roblox-style 3D sports cinematic, smooth camera tracking."
+    },
+    {
+      "id": "04",
+      "caption": "Then the world noticed.",
+      "key": "noticed",
+      "seed": 1704,
+      "prompt": "Same Roblox football avatar, now a young star in yellow-green number 10 kit, sprinting into the penalty area and striking the ball toward goal. A goalkeeper dives, net ripples, huge stadium crowd erupts under brilliant floodlights, dynamic tracking camera follows the shot, dramatic slow-motion feeling, Roblox blocky 3D game-cinematic style, fluid action."
+    },
+    {
+      "id": "05",
+      "caption": "A moment that changed everything.",
+      "key": "changed",
+      "seed": 1705,
+      "prompt": "Same Roblox avatar identity standing proudly at a golden football awards ceremony, yellow-green number 10 kit, elegant dark stage, a gleaming golden football award on a pedestal in the foreground, warm spotlights, camera glides from trophy close-up to avatar, confetti drifting, premium Roblox-style 3D cinematic, subtle motion."
+    },
+    {
+      "id": "06",
+      "caption": "A new chapter began.",
+      "key": "chapter",
+      "seed": 1706,
+      "prompt": "Same exact Roblox avatar identity, dark spiky hair and medium-brown skin, now wearing a bold red-and-blue vertical striped number 11 football kit with blue shorts, no readable sponsor and no official club crest. Walking from a dramatic stadium tunnel toward a huge sunlit football pitch, packed crowd and bright stadium lights, low heroic tracking shot from behind, polished blocky 3D game cinematic."
+    },
+    {
+      "id": "07",
+      "caption": "I found my people.",
+      "key": "people",
+      "seed": 1707,
+      "prompt": "Same Roblox avatar identity in red-and-blue striped number 11 kit, playing a fast attacking combination with two blocky teammates in matching colours. One-touch passing, quick run into space, ball rolls naturally between players, huge European-style stadium crowd, side-tracking camera, bright floodlights, lively cinematic 3D Roblox football animation."
+    },
+    {
+      "id": "08",
+      "caption": "For a moment, I had it all.",
+      "key": "all",
+      "seed": 1708,
+      "prompt": "Same Roblox avatar identity in red-and-blue striped number 11 kit celebrates a huge win at the corner of a packed stadium, arms spread wide, teammates rush toward him, colourful confetti and stadium spotlights, sweeping camera orbit, energetic but coherent Roblox-style 3D cinematic animation."
+    },
+    {
+      "id": "09",
+      "caption": "But every kingdom has a goodbye.",
+      "key": "goodbye",
+      "seed": 1709,
+      "prompt": "Same Roblox avatar identity in a simple travel outfit with a football bag, standing at a modern airport departure window at blue hour, looking back at the glowing city through glass, aircraft lights outside, reflective emotional mood, camera slowly moves from side profile to behind the avatar, cinematic Roblox 3D animation."
+    },
+    {
+      "id": "10",
+      "caption": "A different city. A different fight.",
+      "key": "fight",
+      "seed": 1710,
+      "prompt": "Same Roblox avatar identity arriving in Paris at night, Eiffel Tower illuminated in the distance and a grand football stadium glowing beyond the city rooftops, avatar in a dark travel jacket carrying a football bag, sweeping aerial-to-ground camera move, rain reflections and cinematic blue-gold lighting, polished Roblox-style 3D world."
+    },
+    {
+      "id": "11",
+      "caption": "The lights were brighter.",
+      "key": "brighter",
+      "seed": 1711,
+      "prompt": "Same Roblox avatar identity wearing a dark navy number 10 football kit with no readable sponsor or official crest, walking alone through a dramatic stadium tunnel toward powerful white floodlights, enormous crowd beyond, close-up determined expression, slow forward tracking camera, moody premium Roblox 3D cinematic."
+    },
+    {
+      "id": "12",
+      "caption": "Then came the hardest night.",
+      "key": "hardest",
+      "seed": 1712,
+      "prompt": "Same Roblox avatar identity in a dark navy number 10 kit, seated on the football pitch after a non-graphic injury, one hand near the knee, medical staff and stretcher approaching in the soft-focus background, stadium lights blurred, emotional wide-to-close camera move, respectful non-graphic Roblox 3D sports cinematic."
+    },
+    {
+      "id": "13",
+      "caption": "I was not finished.",
+      "key": "finished",
+      "seed": 1713,
+      "prompt": "Same Roblox avatar identity in simple training clothes during rehabilitation, careful controlled touches with a football in an indoor training facility, then building into a confident run as sunlight streams through high windows, hopeful warm lighting, camera tracks alongside, polished Roblox-style 3D animation with clear fluid movement."
+    },
+    {
+      "id": "14",
+      "caption": "I remembered where it began.",
+      "key": "began",
+      "seed": 1714,
+      "prompt": "Same Roblox avatar identity returns to the same dusty hometown street from the input reference, now wearing a simple yellow-and-green number 10 shirt. Local blocky children stop their street football game and recognise him, he approaches with a gentle smile, warm golden-hour sunlight and familiar colourful bunting, emotional slow camera push-in, cinematic Roblox-style 3D."
+    },
+    {
+      "id": "15",
+      "caption": "The kingdom was never a place.",
+      "key": "never",
+      "seed": 1715,
+      "prompt": "Same Roblox avatar identity in yellow-and-green number 10 kit gently passes a football to a small child on the hometown street, children continue playing as he watches with a proud smile, sunset glows between the houses, camera slowly rises and pulls back to reveal the whole street, emotional triumphant ending, premium Roblox-style 3D cinematic animation, fluid movement."
+    }
+  ]
+}
