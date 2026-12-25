@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: roblox-wan22-full-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   prepare-models:
@@ -83,62 +83,77 @@ jobs:
           - id: "01"
             label: The street
             seed: 1701
+            use_anchor: true
             prompt: "Vertical Roblox-style 3D cinematic animation. Preserve the avatar identity from the input image: dark spiky black hair, medium-brown skin, simple expressive Roblox face and short blocky proportions. Childhood football scene on a dusty hometown street at golden hour, yellow-and-green number 10 football shirt and blue shorts, standing over a worn football, small houses and colourful bunting in the distance. Warm sun flare, low-angle camera push-in, polished game-cinematic render, subtle fluid body and camera movement."
           - id: "02"
             label: The dream
             seed: 1702
+            use_anchor: false
             prompt: "Same Roblox football avatar identity, childhood yellow-and-green number 10 kit. The avatar stands on a rooftop overlooking a vast neighbourhood; far beyond the homes a gigantic floodlit football stadium glows on the horizon. Camera rises from behind the avatar to reveal the stadium, warm sunset haze, detailed little houses, flags moving in the wind, cinematic 3D game animation."
           - id: "03"
             label: The work
             seed: 1703
+            use_anchor: false
             prompt: "Same Roblox avatar identity in yellow-and-green number 10 kit, training alone on a rough neighbourhood football pitch. Close low camera tracks quick feet dribbling around worn cones, then tilts up to a determined face. Dusty ground, small goal, late afternoon light, dynamic but believable movement, polished Roblox-style 3D sports cinematic."
           - id: "04"
             label: The breakthrough
             seed: 1704
+            use_anchor: false
             prompt: "Same Roblox football avatar in yellow-and-green number 10 kit, sprinting into a huge stadium penalty area and striking the ball toward goal. A blocky goalkeeper dives, net ripples, crowd erupts under brilliant floodlights. Dynamic tracking camera follows the shot, dramatic sports cinematography, coherent fluid action, cinematic Roblox 3D game render."
           - id: "05"
             label: The award
             seed: 1705
+            use_anchor: false
             prompt: "Same Roblox avatar identity standing proudly at a golden football awards ceremony, yellow-and-green number 10 kit. Elegant dark stage, gleaming golden football award on a pedestal in the foreground, warm spotlights, camera glides from trophy close-up to avatar, confetti drifting, premium Roblox-style 3D cinematic."
           - id: "06"
             label: New colours
             seed: 1706
+            use_anchor: false
             prompt: "Same exact Roblox avatar identity, dark spiky hair and medium-brown skin, now wearing a bold red-and-blue vertical striped number 11 football kit with blue shorts, no readable sponsor and no official club crest. Walking from a dramatic stadium tunnel toward a huge pitch, packed crowd and bright stadium lights, low heroic tracking shot from behind, polished blocky 3D game cinematic."
           - id: "07"
             label: The team
             seed: 1707
+            use_anchor: false
             prompt: "Same Roblox avatar identity in red-and-blue striped number 11 kit, playing a fast attacking combination with two blocky teammates in matching colours. One-touch passing, quick run into space, ball moves naturally between players, huge stadium crowd, side-tracking camera, bright floodlights, lively cinematic 3D Roblox football animation."
           - id: "08"
             label: The crown
             seed: 1708
+            use_anchor: false
             prompt: "Same Roblox avatar identity in red-and-blue striped number 11 kit celebrates a huge win at the corner of a packed stadium, arms spread wide, teammates rush toward him, colourful confetti and stadium spotlights, sweeping camera orbit, energetic but coherent Roblox-style 3D cinematic animation."
           - id: "09"
             label: Departure
             seed: 1709
+            use_anchor: false
             prompt: "Same Roblox avatar identity in a simple travel outfit with a football bag, standing at a modern airport departure window at blue hour, looking back at the glowing city through glass, aircraft lights outside, reflective emotional mood, camera slowly moves from side profile to behind the avatar, cinematic Roblox 3D animation."
           - id: "10"
             label: Paris
             seed: 1710
+            use_anchor: false
             prompt: "Same Roblox avatar identity arriving in Paris at night, Eiffel Tower illuminated in the distance and a grand football stadium glowing beyond the rooftops. Avatar in a dark travel jacket carrying a football bag, sweeping aerial-to-ground camera move, rain reflections and cinematic blue-gold lighting, polished Roblox-style 3D world."
           - id: "11"
             label: New pressure
             seed: 1711
+            use_anchor: false
             prompt: "Same Roblox avatar identity wearing a dark navy number 10 football kit with no readable sponsor or official crest, walking alone through a dramatic stadium tunnel toward powerful white floodlights, enormous crowd beyond, close-up determined expression, slow forward tracking camera, moody premium Roblox 3D cinematic."
           - id: "12"
             label: The setback
             seed: 1712
+            use_anchor: false
             prompt: "Same Roblox avatar identity in a dark navy number 10 kit, seated on the football pitch after a non-graphic injury, one hand near the knee, medical staff approaching in the soft-focus background, stadium lights blurred, emotional wide-to-close camera move, respectful non-graphic Roblox 3D sports cinematic."
           - id: "13"
             label: The comeback
             seed: 1713
+            use_anchor: false
             prompt: "Same Roblox avatar identity in simple training clothes during rehabilitation, careful controlled touches with a football in an indoor training facility, then building into a confident run as sunlight streams through high windows. Hopeful warm lighting, camera tracks alongside, polished Roblox-style 3D animation with clear fluid movement."
           - id: "14"
             label: The return
             seed: 1714
+            use_anchor: true
             prompt: "Same Roblox avatar identity returns to the same dusty hometown street, now wearing a yellow-and-green number 10 shirt. Local blocky children stop their street football game and recognise him; he approaches with a gentle smile. Warm golden-hour sunlight and familiar colourful bunting, emotional slow camera push-in, cinematic Roblox-style 3D."
           - id: "15"
             label: The legacy
             seed: 1715
+            use_anchor: false
             prompt: "Same Roblox avatar identity in yellow-and-green number 10 kit gently passes a football to a small child on the hometown street. Children continue playing as he watches with a proud smile, sunset glows between houses, camera slowly rises and pulls back to reveal the whole street, emotional triumphant ending, premium Roblox-style 3D cinematic animation."
 
     steps:
@@ -185,6 +200,17 @@ jobs:
           sudo apt-get install -y ffmpeg
           ffmpeg -version | head -3
 
+      - name: Normalize source character reference for WAN
+        shell: bash
+        run: |
+          set -euo pipefail
+          ffmpeg -hide_banner -loglevel error -y \
+            -i assets/roblox_style_anchor.jpg \
+            -frames:v 1 -vf "format=rgb24" assets/roblox_style_anchor.png
+          file assets/roblox_style_anchor.png
+          ffprobe -v error -show_entries stream=width,height,pix_fmt -of default=nw=1 assets/roblox_style_anchor.png
+          test -s assets/roblox_style_anchor.png
+
       - name: Record runner capacity
         run: |
           free -h | tee clips/memory-before.txt
@@ -194,13 +220,19 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          BASE_IDENTITY="Recurring protagonist: the exact same young Roblox-style block football avatar in every scene, dark spiky black hair, medium-brown skin, square block head, simple small black eyes and subtle smile, compact classic Roblox proportions, no facial hair. Preserve the same face, hair shape, skin tone and body proportions throughout. Clean polished 3D game-cinematic graphics, detailed lighting, coherent anatomy, smooth natural motion, no text, no subtitles, no watermark, no brand logos."
+          PROMPT="${{ matrix.prompt }}"
+          IMAGE_ARGS=()
+          if [[ "${{ matrix.use_anchor }}" == "true" ]]; then
+            IMAGE_ARGS=(-i assets/roblox_style_anchor.png)
+          fi
           timeout 200m "$SDCLI" \
             -M vid_gen \
             --diffusion-model models/FastWan2.2-TI2V-5B-Q6_K.gguf \
             --vae models/wan2.2_vae.safetensors \
             --t5xxl models/umt5-xxl-encoder-Q3_K_S.gguf \
-            -i assets/roblox_style_anchor.jpg \
-            -p "${{ matrix.prompt }}" \
+            "${IMAGE_ARGS[@]}" \
+            -p "$BASE_IDENTITY $PROMPT" \
             --sampling-method lcm \
             --steps 3 \
             --cfg-scale 1.0 \
@@ -269,8 +301,8 @@ jobs:
           for id in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
             ffmpeg -hide_banner -loglevel error -y \
               -i "clips/scene_${id}.avi" \
-              -vf "scale=720:1280:flags=lanczos,minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,format=yuv420p" \
-              -an -c:v libx264 -preset fast -crf 18 -r 30 -fps_mode cfr \
+              -vf "trim=duration=2,setpts=PTS-STARTPTS,scale=720:1280:flags=lanczos,minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,trim=duration=2,setpts=PTS-STARTPTS,format=yuv420p" \
+              -an -c:v libx264 -preset fast -crf 18 -r 30 -fps_mode cfr -frames:v 60 \
               "output/scene_mp4/scene_${id}.mp4"
             ffmpeg -hide_banner -loglevel error -y \
               -ss 1.0 -i "output/scene_mp4/scene_${id}.mp4" -frames:v 1 \
@@ -303,21 +335,21 @@ jobs:
 
           [Events]
           Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-          Dialogue: 0,0:00:00.00,0:00:02.05,Caption,,0,0,0,,It began on these {\c&H0000FFFF&}streets{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:02.05,0:00:04.10,Caption,,0,0,0,,But my dream was {\c&H0000FFFF&}bigger{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:04.10,0:00:06.15,Caption,,0,0,0,,Every day, I kept {\c&H0000FFFF&}going{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:06.15,0:00:08.20,Caption,,0,0,0,,Then the world {\c&H0000FFFF&}noticed{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:08.20,0:00:10.25,Caption,,0,0,0,,A moment that changed {\c&H0000FFFF&}everything{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:10.25,0:00:12.30,Caption,,0,0,0,,A new {\c&H0000FFFF&}chapter{\c&H00FFFFFF&} began.
-          Dialogue: 0,0:00:12.30,0:00:14.35,Caption,,0,0,0,,I found my {\c&H0000FFFF&}people{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:14.35,0:00:16.40,Caption,,0,0,0,,For a moment, I had it {\c&H0000FFFF&}all{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:16.40,0:00:18.45,Caption,,0,0,0,,But every kingdom has a {\c&H0000FFFF&}goodbye{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:18.45,0:00:20.50,Caption,,0,0,0,,A different city. A different {\c&H0000FFFF&}fight{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:20.50,0:00:22.55,Caption,,0,0,0,,The lights were {\c&H0000FFFF&}brighter{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:22.55,0:00:24.60,Caption,,0,0,0,,Then came the hardest {\c&H0000FFFF&}night{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:24.60,0:00:26.65,Caption,,0,0,0,,I was not {\c&H0000FFFF&}finished{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:26.65,0:00:28.70,Caption,,0,0,0,,I remembered where it {\c&H0000FFFF&}began{\c&H00FFFFFF&}.
-          Dialogue: 0,0:00:28.70,0:00:30.00,Caption,,0,0,0,,The kingdom was never a {\c&H0000FFFF&}place{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:00.00,0:00:02.00,Caption,,0,0,0,,It began on these {\c&H0000FFFF&}streets{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:02.00,0:00:04.00,Caption,,0,0,0,,But my dream was {\c&H0000FFFF&}bigger{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:04.00,0:00:06.00,Caption,,0,0,0,,Every day, I kept {\c&H0000FFFF&}going{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:06.00,0:00:08.00,Caption,,0,0,0,,Then the world {\c&H0000FFFF&}noticed{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:08.00,0:00:10.00,Caption,,0,0,0,,A moment that changed {\c&H0000FFFF&}everything{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:10.00,0:00:12.00,Caption,,0,0,0,,A new {\c&H0000FFFF&}chapter{\c&H00FFFFFF&} began.
+          Dialogue: 0,0:00:12.00,0:00:14.00,Caption,,0,0,0,,I found my {\c&H0000FFFF&}people{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:14.00,0:00:16.00,Caption,,0,0,0,,For a moment, I had it {\c&H0000FFFF&}all{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:16.00,0:00:18.00,Caption,,0,0,0,,But every kingdom has a {\c&H0000FFFF&}goodbye{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:18.00,0:00:20.00,Caption,,0,0,0,,A different city. A different {\c&H0000FFFF&}fight{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:20.00,0:00:22.00,Caption,,0,0,0,,The lights were {\c&H0000FFFF&}brighter{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:22.00,0:00:24.00,Caption,,0,0,0,,Then came the hardest {\c&H0000FFFF&}night{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:24.00,0:00:26.00,Caption,,0,0,0,,I was not {\c&H0000FFFF&}finished{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:26.00,0:00:28.00,Caption,,0,0,0,,I remembered where it {\c&H0000FFFF&}began{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:28.00,0:00:30.00,Caption,,0,0,0,,The kingdom was never a {\c&H0000FFFF&}place{\c&H00FFFFFF&}.
           ASS
 
           python3 - <<'PY'
