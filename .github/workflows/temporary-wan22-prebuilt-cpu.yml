@@ -93,7 +93,7 @@ jobs:
             -s 1234 \
             -o output/wan22_football_vertical.avi \
             -v 2>&1 | tee output/generation.log
-          test -s output/wan22_football_test.avi
+          test -s output/wan22_football_vertical.avi
 
       - name: Preserve generated AVI and raw inference log
         if: always()
@@ -101,7 +101,7 @@ jobs:
         with:
           name: wan22-ti2v5b-cpu-raw-output
           path: |
-            output/wan22_football_test.avi
+            output/wan22_football_vertical.avi
             output/generation.log
           if-no-files-found: error
           compression-level: 1
@@ -111,20 +111,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_test.avi | tee output/video_info.json
-          ffmpeg -y -i output/wan22_football_test.avi -an -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p output/wan22_football_vertical.mp4
-          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_test.mp4 | tee output/mp4_info.json
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_vertical.avi | tee output/video_info.json
+          ffmpeg -y -i output/wan22_football_vertical.avi -an -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p output/wan22_football_vertical.mp4
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_football_vertical.mp4 | tee output/mp4_info.json
+          mkdir -p output/frames
+          ffmpeg -y -i output/wan22_football_vertical.mp4 -vf "select='eq(n,0)+eq(n,2)+eq(n,4)+eq(n,6)+eq(n,8)+eq(n,10)+eq(n,12)+eq(n,14)+eq(n,16)'" -vsync 0 output/frames/frame_%02d.png
+          ffmpeg -y -i output/wan22_football_vertical.mp4 -vf "select='eq(n,0)+eq(n,2)+eq(n,4)+eq(n,6)+eq(n,8)+eq(n,10)+eq(n,12)+eq(n,14)+eq(n,16)',scale=128:224,tile=3x3" -frames:v 1 output/contact_sheet.jpg
           free -h | tee output/memory-after.txt
           tar -czf wan22-cpu-test-results.tar.gz output
-          ls -lh output/wan22_football_test.mp4 wan22-cpu-test-results.tar.gz
+          ls -lh output/wan22_football_vertical.mp4 wan22-cpu-test-results.tar.gz
 
       - name: Upload real video and diagnostic logs
         uses: actions/upload-artifact@v4
         with:
           name: wan22-ti2v5b-cpu-video-test
           path: |
-            output/wan22_football_test.mp4
-            output/wan22_football_test.avi
+            output/wan22_football_vertical.mp4
+            output/wan22_football_vertical.avi
+            output/frames/*.png
+            output/contact_sheet.jpg
             output/generation.log
             output/video_info.json
             output/mp4_info.json
