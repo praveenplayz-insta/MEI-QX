@@ -1,0 +1,162 @@
+name: Roblox football story - WAN 2.2 - 30 FPS
+
+on:
+  push:
+    branches:
+      - temp/roblox-wan22-30fps-20261225
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  render-scenes:
+    name: Render scenes (worker ${{ matrix.worker }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [1, 2, 3, 4, 5]
+    env:
+      WAN_WIDTH: "512"
+      WAN_HEIGHT: "896"
+      WAN_STEPS: "4"
+      WAN_FRAMES: "25"
+      WAN_FPS: "8"
+      WAN_BASE_SEED: "4100"
+      WAN_DIFFUSION_MODEL: models/Wan2.2-TI2V-5B-Q4_0.gguf
+      WAN_TEXT_ENCODER: models/umt5-xxl-encoder-Q3_K_S.gguf
+      WAN_VAE: models/wan2.2_vae.safetensors
+
+    steps:
+      - name: Checkout the isolated workflow branch
+        uses: actions/checkout@v4
+
+      - name: Restore completed scene checkpoints from a previous attempt
+        uses: actions/download-artifact@v4
+        with:
+          name: roblox-wan22-worker-${{ matrix.worker }}
+          path: output/scenes
+        continue-on-error: true
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          ffmpeg -version | head -3
+
+      - name: Download the stable-diffusion.cpp CPU engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p engine/unpacked models output/scenes
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o engine/engine.zip \
+            "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          unzip -q engine/engine.zip -d engine/unpacked
+          CLI="$(find engine/unpacked -type f -name sd-cli -print -quit)"
+          test -n "$CLI"
+          chmod +x "$CLI"
+          echo "SDCLI=$GITHUB_WORKSPACE/$CLI" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/$(dirname "$CLI"):${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Download WAN 2.2 TI2V-5B Q4, UMT5 Q3 and Wan VAE
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o "$WAN_DIFFUSION_MODEL" \
+            "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/main/Wan2.2-TI2V-5B-Q4_0.gguf?download=true" &
+          P1=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o "$WAN_TEXT_ENCODER" \
+            "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q3_K_S.gguf?download=true" &
+          P2=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o "$WAN_VAE" \
+            "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan2.2_vae.safetensors?download=true" &
+          P3=$!
+          wait "$P1"; wait "$P2"; wait "$P3"
+          echo "fcf40dd62cb5e15556eef5f975700ab0b071aacd1939607689276e88f81ba463  $WAN_DIFFUSION_MODEL" | sha256sum --check
+          echo "f64f8d6dc4d8a24276df69d0ccea789aae686f7417950a41e6568c30cb478a5c  $WAN_TEXT_ENCODER" | sha256sum --check
+          echo "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156  $WAN_VAE" | sha256sum --check
+          ls -lh models
+
+      - name: Record runner resources
+        run: |
+          lscpu | tee output/scenes/worker-${{ matrix.worker }}-cpu.txt
+          free -h | tee output/scenes/worker-${{ matrix.worker }}-memory-before.txt
+          df -h / | tee output/scenes/worker-${{ matrix.worker }}-disk.txt
+
+      - name: Render this worker's two WAN scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/roblox_wan22_render_worker.py \
+            --worker ${{ matrix.worker }} \
+            --output-dir output/scenes \
+            --cli "$SDCLI"
+
+      - name: Upload worker scene checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-wan22-worker-${{ matrix.worker }}
+          path: |
+            output/scenes/scene_*.avi
+            output/scenes/scene_*.log
+            output/scenes/scene_*.json
+            output/scenes/worker-${{ matrix.worker }}-*.txt
+          if-no-files-found: warn
+          overwrite: true
+          compression-level: 1
+          retention-days: 7
+
+  assemble-final:
+    name: Assemble 30-second 720x1280 30-FPS short
+    needs: render-scenes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the workflow scripts
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Download all available scene checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: roblox-wan22-worker-*
+          path: rendered/scenes
+          merge-multiple: true
+        continue-on-error: true
+
+      - name: Assemble video and verify 30-FPS output
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/roblox_wan22_assemble.py
+          test -s output/final/roblox_kingdom_30sec_30fps.mp4
+          ffprobe -v error -count_frames -select_streams v:0 \
+            -show_entries stream=width,height,avg_frame_rate,nb_read_frames \
+            -show_entries format=duration,size -of json \
+            output/final/roblox_kingdom_30sec_30fps.mp4 | tee output/final/verified_video.json
+
+      - name: Upload final video, captions, thumbnail and build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-wan22-final-30fps
+          path: |
+            output/final/*
+            output/processed/scene_*_30fps.mp4
+            rendered/scenes/scene_*.json
+          if-no-files-found: warn
+          compression-level: 1
+          retention-days: 7
