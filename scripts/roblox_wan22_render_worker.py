@@ -183,6 +183,8 @@ def run_scene(scene: dict[str, Any], output_dir: Path, cli: str) -> None:
         "--sampling-method", "euler",
         "--steps", str(steps),
         "--flow-shift", "3.0",
+        "--linear-scale", os.getenv("WAN_LINEAR_SCALE", "0.0078125"),
+        "--attn-scale", os.getenv("WAN_ATTN_SCALE", "0.0078125"),
         "-W", str(width), "-H", str(height),
         "--video-frames", str(frames), "--fps", str(fps),
         "--temporal-tiling", "--vae-tiling", "--vae-tile-size", "256x256",
