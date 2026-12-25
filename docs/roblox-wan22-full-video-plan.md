@@ -33,3 +33,11 @@ Each clip is generated as WAN 2.2 image-to-video from the same source-derived av
 3. Do not assemble unless all 15 scene artifacts exist and are non-empty.
 4. Interpolate each scene to 30 FPS, upscale to 720×1280, add captions and original music.
 5. Verify 900 frames, 30/1 FPS, 720×1280 and exactly 30 seconds before uploading the final MP4.
+
+
+## Production fixes and conditioning
+- The first and hometown-return scenes use the source avatar image as WAN image-to-video conditioning.
+- The other thirteen scenes use FastWan 2.2 text-to-video with a shared, explicit protagonist identity description; this avoids repeating the same frozen first frame at every cut.
+- The input reference image is normalized to PNG with FFmpeg before it is passed to the WAN image loader.
+- Every scene is trimmed to exactly 2.0 seconds and encoded to 60 frames at 30 FPS after motion-compensated interpolation.
+- The final target is exactly 900 frames, 30.0 seconds, 720×1280 portrait.
