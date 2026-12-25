@@ -1,0 +1,121 @@
+name: WAN 2.2 higher-resolution CPU capacity test
+
+on:
+  push:
+    branches:
+      - temp/wan22-512x896-test-20261225
+
+permissions:
+  contents: read
+
+jobs:
+  wan22-512-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Download prebuilt stable-diffusion.cpp CPU engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p engine/unpacked models output
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o engine/engine.zip \
+            "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          unzip -q engine/engine.zip -d engine/unpacked
+          CLI="$(find engine/unpacked -type f -name sd-cli -print -quit)"
+          test -n "$CLI"
+          chmod +x "$CLI"
+          echo "SDCLI=$GITHUB_WORKSPACE/$CLI" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/$(dirname "$CLI"):${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          "$CLI" --help > output/cli-help.txt 2>&1 || true
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Download verified WAN 2.2 model components
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/Wan2.2-TI2V-5B-Q4_0.gguf \
+            "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/main/Wan2.2-TI2V-5B-Q4_0.gguf?download=true" &
+          P1=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/umt5-xxl-encoder-Q3_K_S.gguf \
+            "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q3_K_S.gguf?download=true" &
+          P2=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/wan2.2_vae.safetensors \
+            "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan2.2_vae.safetensors?download=true" &
+          P3=$!
+          wait "$P1"; wait "$P2"; wait "$P3"
+          echo "fcf40dd62cb5e15556eef5f975700ab0b071aacd1939607689276e88f81ba463  models/Wan2.2-TI2V-5B-Q4_0.gguf" | sha256sum --check
+          echo "f64f8d6dc4d8a24276df69d0ccea789aae686f7417950a41e6568c30cb478a5c  models/umt5-xxl-encoder-Q3_K_S.gguf" | sha256sum --check
+          echo "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156  models/wan2.2_vae.safetensors" | sha256sum --check
+          ls -lh models
+
+      - name: Record runner capacity
+        run: |
+          lscpu | tee output/cpu.txt
+          free -h | tee output/memory-before.txt
+          df -h / | tee output/disk-before.txt
+
+      - name: Generate one 512x896 4-step WAN video
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout 150m "$SDCLI" \
+            -M vid_gen \
+            --diffusion-model models/Wan2.2-TI2V-5B-Q4_0.gguf \
+            --vae models/wan2.2_vae.safetensors \
+            --t5xxl models/umt5-xxl-encoder-Q3_K_S.gguf \
+            -p "Cinematic 3D Roblox football animation, a blocky male football avatar with a square tan face, simple black dot eyes, thick dark brown swept-back spiky hair, wearing a yellow and green number 10 football kit, dribbling a football on a dusty Brazilian neighborhood court at golden hour, dynamic low tracking camera, warm volumetric sunlight, stylized blocky Roblox world, detailed grass, houses and distant kids playing, high-end cinematic lighting, clear readable character silhouette, smooth athletic movement." \
+            -n "black frame, blank image, frozen pose, still image, slideshow, low quality, blurry, distorted anatomy, extra limbs, extra fingers, unreadable text, watermark, logo, photorealistic human, realistic skin" \
+            --cfg-scale 6.0 \
+            --sampling-method euler \
+            --steps 4 \
+            --flow-shift 3.0 \
+            -W 512 -H 896 \
+            --video-frames 17 --fps 8 \
+            --temporal-tiling --vae-tiling --vae-tile-size 256x256 \
+            --extra-tiling-args "temporal_tile_frames=4,temporal_decode_frames=1" \
+            --offload-to-cpu \
+            -s 1234 \
+            -o output/wan22_512x896_test.avi \
+            -v 2>&1 | tee output/generation.log
+          test -s output/wan22_512x896_test.avi
+
+      - name: Convert and inspect sample video
+        shell: bash
+        run: |
+          set -euo pipefail
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_512x896_test.avi | tee output/video_info.json
+          ffmpeg -y -i output/wan22_512x896_test.avi -vf "minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,scale=720:1280:flags=lanczos,unsharp=5:5:0.35:3:3:0.0" -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r 30 output/wan22_512x896_test_30fps.mp4
+          mkdir -p output/frames
+          ffmpeg -y -i output/wan22_512x896_test_30fps.mp4 -vf "select='eq(n,0)+eq(n,8)+eq(n,16)+eq(n,24)+eq(n,32)+eq(n,40)+eq(n,48)+eq(n,56)'" -vsync 0 output/frames/frame_%02d.png
+          ffmpeg -y -i output/wan22_512x896_test_30fps.mp4 -vf "select='eq(n,0)+eq(n,8)+eq(n,16)+eq(n,24)+eq(n,32)+eq(n,40)+eq(n,48)+eq(n,56)',scale=180:320,tile=4x2" -frames:v 1 output/contact_sheet.jpg
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -of json output/wan22_512x896_test_30fps.mp4 | tee output/mp4_info.json
+          free -h | tee output/memory-after.txt
+
+      - name: Upload test clip and extracted frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wan22-512x896-cpu-test
+          path: |
+            output/wan22_512x896_test.avi
+            output/wan22_512x896_test_30fps.mp4
+            output/generation.log
+            output/video_info.json
+            output/mp4_info.json
+            output/contact_sheet.jpg
+            output/frames/*.png
+            output/memory-before.txt
+            output/memory-after.txt
+            output/cpu.txt
+            output/disk-before.txt
+          if-no-files-found: warn
+          compression-level: 1
+          retention-days: 3
