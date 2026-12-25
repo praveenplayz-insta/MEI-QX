@@ -303,7 +303,7 @@ jobs:
           for id in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
             ffmpeg -hide_banner -loglevel error -y \
               -i "clips/scene_${id}.avi" \
-              -vf "trim=duration=2,setpts=PTS-STARTPTS,scale=720:1280:flags=lanczos,minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,trim=duration=2,setpts=PTS-STARTPTS,format=yuv420p" \
+              -vf "setpts=PTS-STARTPTS,scale=720:1280:flags=lanczos,minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,fps=30,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=60,setpts=N/(30*TB),format=yuv420p" \
               -an -c:v libx264 -preset fast -crf 18 -r 30 -fps_mode cfr -frames:v 60 \
               "output/scene_mp4/scene_${id}.mp4"
             ffmpeg -hide_banner -loglevel error -y \
