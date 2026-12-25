@@ -1,0 +1,439 @@
+name: Roblox football story — WAN 2.2 full production
+
+on:
+  push:
+    branches:
+      - temp/roblox-wan22-full-video-20261225
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roblox-wan22-full-production
+  cancel-in-progress: false
+
+jobs:
+  prepare-models:
+    name: Prepare and verify FastWan 2.2 model bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout production branch and story assets
+        uses: actions/checkout@v6
+        with:
+          ref: temp/roblox-wan22-full-video-20261225
+
+      - name: Download FastWan, UMT5 and Wan VAE
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p models
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/FastWan2.2-TI2V-5B-Q6_K.gguf \
+            "https://huggingface.co/PatiPix/FastWan2.2-TI2V-5B-GGUF/resolve/main/FastWan2.2-TI2V-5B-Q6_K.gguf?download=true" &
+          P1=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/umt5-xxl-encoder-Q3_K_S.gguf \
+            "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q3_K_S.gguf?download=true" &
+          P2=$!
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o models/wan2.2_vae.safetensors \
+            "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan2.2_vae.safetensors?download=true" &
+          P3=$!
+          wait "$P1"
+          wait "$P2"
+          wait "$P3"
+          echo "=== Files ==="
+          ls -lh models
+          test "$(stat -c%s models/FastWan2.2-TI2V-5B-Q6_K.gguf)" = "4141808800"
+          echo "219b7707993aab360e4b187e2a652a67831bab396f4c6e053a0dfaf40cce172f  models/FastWan2.2-TI2V-5B-Q6_K.gguf" | sha256sum --check
+          echo "f64f8d6dc4d8a24276df69d0ccea789aae686f7417950a41e6568c30cb478a5c  models/umt5-xxl-encoder-Q3_K_S.gguf" | sha256sum --check
+          echo "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156  models/wan2.2_vae.safetensors" | sha256sum --check
+          tar -cf fastwan-models.tar models
+          ls -lh fastwan-models.tar
+
+      - name: Upload verified model bundle checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-fastwan-model-bundle
+          path: fastwan-models.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload decoded character reference
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-character-reference
+          path: assets/roblox_style_anchor.jpg.b64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  generate-scenes:
+    name: Generate scene ${{ matrix.id }} — ${{ matrix.label }}
+    needs: prepare-models
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - id: "01"
+            label: The street
+            seed: 1701
+            prompt: "Vertical Roblox-style 3D cinematic animation. Preserve the avatar identity from the input image: dark spiky black hair, medium-brown skin, simple expressive Roblox face and short blocky proportions. Childhood football scene on a dusty hometown street at golden hour, yellow-and-green number 10 football shirt and blue shorts, standing over a worn football, small houses and colourful bunting in the distance. Warm sun flare, low-angle camera push-in, polished game-cinematic render, subtle fluid body and camera movement."
+          - id: "02"
+            label: The dream
+            seed: 1702
+            prompt: "Same Roblox football avatar identity, childhood yellow-and-green number 10 kit. The avatar stands on a rooftop overlooking a vast neighbourhood; far beyond the homes a gigantic floodlit football stadium glows on the horizon. Camera rises from behind the avatar to reveal the stadium, warm sunset haze, detailed little houses, flags moving in the wind, cinematic 3D game animation."
+          - id: "03"
+            label: The work
+            seed: 1703
+            prompt: "Same Roblox avatar identity in yellow-and-green number 10 kit, training alone on a rough neighbourhood football pitch. Close low camera tracks quick feet dribbling around worn cones, then tilts up to a determined face. Dusty ground, small goal, late afternoon light, dynamic but believable movement, polished Roblox-style 3D sports cinematic."
+          - id: "04"
+            label: The breakthrough
+            seed: 1704
+            prompt: "Same Roblox football avatar in yellow-and-green number 10 kit, sprinting into a huge stadium penalty area and striking the ball toward goal. A blocky goalkeeper dives, net ripples, crowd erupts under brilliant floodlights. Dynamic tracking camera follows the shot, dramatic sports cinematography, coherent fluid action, cinematic Roblox 3D game render."
+          - id: "05"
+            label: The award
+            seed: 1705
+            prompt: "Same Roblox avatar identity standing proudly at a golden football awards ceremony, yellow-and-green number 10 kit. Elegant dark stage, gleaming golden football award on a pedestal in the foreground, warm spotlights, camera glides from trophy close-up to avatar, confetti drifting, premium Roblox-style 3D cinematic."
+          - id: "06"
+            label: New colours
+            seed: 1706
+            prompt: "Same exact Roblox avatar identity, dark spiky hair and medium-brown skin, now wearing a bold red-and-blue vertical striped number 11 football kit with blue shorts, no readable sponsor and no official club crest. Walking from a dramatic stadium tunnel toward a huge pitch, packed crowd and bright stadium lights, low heroic tracking shot from behind, polished blocky 3D game cinematic."
+          - id: "07"
+            label: The team
+            seed: 1707
+            prompt: "Same Roblox avatar identity in red-and-blue striped number 11 kit, playing a fast attacking combination with two blocky teammates in matching colours. One-touch passing, quick run into space, ball moves naturally between players, huge stadium crowd, side-tracking camera, bright floodlights, lively cinematic 3D Roblox football animation."
+          - id: "08"
+            label: The crown
+            seed: 1708
+            prompt: "Same Roblox avatar identity in red-and-blue striped number 11 kit celebrates a huge win at the corner of a packed stadium, arms spread wide, teammates rush toward him, colourful confetti and stadium spotlights, sweeping camera orbit, energetic but coherent Roblox-style 3D cinematic animation."
+          - id: "09"
+            label: Departure
+            seed: 1709
+            prompt: "Same Roblox avatar identity in a simple travel outfit with a football bag, standing at a modern airport departure window at blue hour, looking back at the glowing city through glass, aircraft lights outside, reflective emotional mood, camera slowly moves from side profile to behind the avatar, cinematic Roblox 3D animation."
+          - id: "10"
+            label: Paris
+            seed: 1710
+            prompt: "Same Roblox avatar identity arriving in Paris at night, Eiffel Tower illuminated in the distance and a grand football stadium glowing beyond the rooftops. Avatar in a dark travel jacket carrying a football bag, sweeping aerial-to-ground camera move, rain reflections and cinematic blue-gold lighting, polished Roblox-style 3D world."
+          - id: "11"
+            label: New pressure
+            seed: 1711
+            prompt: "Same Roblox avatar identity wearing a dark navy number 10 football kit with no readable sponsor or official crest, walking alone through a dramatic stadium tunnel toward powerful white floodlights, enormous crowd beyond, close-up determined expression, slow forward tracking camera, moody premium Roblox 3D cinematic."
+          - id: "12"
+            label: The setback
+            seed: 1712
+            prompt: "Same Roblox avatar identity in a dark navy number 10 kit, seated on the football pitch after a non-graphic injury, one hand near the knee, medical staff approaching in the soft-focus background, stadium lights blurred, emotional wide-to-close camera move, respectful non-graphic Roblox 3D sports cinematic."
+          - id: "13"
+            label: The comeback
+            seed: 1713
+            prompt: "Same Roblox avatar identity in simple training clothes during rehabilitation, careful controlled touches with a football in an indoor training facility, then building into a confident run as sunlight streams through high windows. Hopeful warm lighting, camera tracks alongside, polished Roblox-style 3D animation with clear fluid movement."
+          - id: "14"
+            label: The return
+            seed: 1714
+            prompt: "Same Roblox avatar identity returns to the same dusty hometown street, now wearing a yellow-and-green number 10 shirt. Local blocky children stop their street football game and recognise him; he approaches with a gentle smile. Warm golden-hour sunlight and familiar colourful bunting, emotional slow camera push-in, cinematic Roblox-style 3D."
+          - id: "15"
+            label: The legacy
+            seed: 1715
+            prompt: "Same Roblox avatar identity in yellow-and-green number 10 kit gently passes a football to a small child on the hometown street. Children continue playing as he watches with a proud smile, sunset glows between houses, camera slowly rises and pulls back to reveal the whole street, emotional triumphant ending, premium Roblox-style 3D cinematic animation."
+
+    steps:
+      - name: Checkout story plan and character anchor
+        uses: actions/checkout@v6
+        with:
+          ref: temp/roblox-wan22-full-video-20261225
+
+      - name: Download verified model checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: roblox-fastwan-model-bundle
+          path: .
+
+      - name: Unpack models and decode source character reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xf fastwan-models.tar
+          mkdir -p assets engine clips
+          base64 --decode assets/roblox_style_anchor.jpg.b64 > assets/roblox_style_anchor.jpg
+          file assets/roblox_style_anchor.jpg
+          test -s assets/roblox_style_anchor.jpg
+          ls -lh models assets/roblox_style_anchor.jpg
+
+      - name: Download pinned stable-diffusion.cpp CPU engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o engine/stable-diffusion-cpu.zip \
+            "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
+          unzip -q engine/stable-diffusion-cpu.zip -d engine/unpacked
+          CLI="$(find engine/unpacked -type f -name sd-cli -print -quit)"
+          test -n "$CLI"
+          chmod +x "$CLI"
+          echo "SDCLI=$GITHUB_WORKSPACE/$CLI" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/$(dirname "$CLI"):${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          ldd "$CLI" | tee clips/engine-dependencies.txt
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -3
+
+      - name: Record runner capacity
+        run: |
+          free -h | tee clips/memory-before.txt
+          df -h / | tee clips/disk-before.txt
+
+      - name: Generate WAN 2.2 image-to-video scene
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout 200m "$SDCLI" \
+            -M vid_gen \
+            --diffusion-model models/FastWan2.2-TI2V-5B-Q6_K.gguf \
+            --vae models/wan2.2_vae.safetensors \
+            --t5xxl models/umt5-xxl-encoder-Q3_K_S.gguf \
+            -i assets/roblox_style_anchor.jpg \
+            -p "${{ matrix.prompt }}" \
+            --sampling-method lcm \
+            --steps 3 \
+            --cfg-scale 1.0 \
+            --sigmas 1,0.757,0.522,0 \
+            -W 480 -H 832 \
+            --video-frames 33 --fps 16 \
+            --vae-tiling --vae-tile-size 256x256 \
+            --flash-attn off,diffusion=on \
+            --offload-to-cpu \
+            -s "${{ matrix.seed }}" \
+            -o "clips/scene_${{ matrix.id }}.avi" \
+            -v 2>&1 | tee "clips/scene_${{ matrix.id }}.log"
+          test -s "clips/scene_${{ matrix.id }}.avi"
+
+      - name: Save each scene checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-scene-${{ matrix.id }}
+          path: |
+            clips/scene_${{ matrix.id }}.avi
+            clips/scene_${{ matrix.id }}.log
+            clips/memory-before.txt
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+
+  assemble-final-video:
+    name: Assemble vertical 30 FPS full story
+    needs: generate-scenes
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout story plan
+        uses: actions/checkout@v6
+        with:
+          ref: temp/roblox-wan22-full-video-20261225
+
+      - name: Download all 15 scene checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: roblox-scene-*
+          path: clips
+          merge-multiple: true
+
+      - name: Check that all scenes are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          for id in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
+            test -s "clips/scene_${id}.avi"
+          done
+          ls -lh clips/scene_*.avi
+
+      - name: Install video and font tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-liberation
+          ffmpeg -filters | grep -q minterpolate
+
+      - name: Interpolate every scene to 30 FPS and upscale
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/scene_mp4 output/thumbnails
+          for id in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
+            ffmpeg -hide_banner -loglevel error -y \
+              -i "clips/scene_${id}.avi" \
+              -vf "scale=720:1280:flags=lanczos,minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,format=yuv420p" \
+              -an -c:v libx264 -preset fast -crf 18 -r 30 -fps_mode cfr \
+              "output/scene_mp4/scene_${id}.mp4"
+            ffmpeg -hide_banner -loglevel error -y \
+              -ss 1.0 -i "output/scene_mp4/scene_${id}.mp4" -frames:v 1 \
+              "output/thumbnails/scene_${id}.jpg"
+          done
+          for id in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
+            printf "file '%s'\n" "output/scene_mp4/scene_${id}.mp4" >> output/concat.txt
+          done
+          ffmpeg -hide_banner -loglevel error -y \
+            -f concat -safe 0 -i output/concat.txt -an -c copy \
+            output/concatenated.mp4
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=width,height,r_frame_rate,nb_frames \
+            -of json output/concatenated.mp4 | tee output/concatenated-info.json
+
+      - name: Add timed captions and original instrumental soundtrack
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > output/captions.ass <<'ASS'
+          [Script Info]
+          ScriptType: v4.00+
+          PlayResX: 720
+          PlayResY: 1280
+          WrapStyle: 2
+          ScaledBorderAndShadow: yes
+
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Caption,Liberation Sans,48,&H00FFFFFF,&H0000FFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,48,48,115,1
+
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          Dialogue: 0,0:00:00.00,0:00:02.05,Caption,,0,0,0,,It began on these {\c&H0000FFFF&}streets{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:02.05,0:00:04.10,Caption,,0,0,0,,But my dream was {\c&H0000FFFF&}bigger{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:04.10,0:00:06.15,Caption,,0,0,0,,Every day, I kept {\c&H0000FFFF&}going{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:06.15,0:00:08.20,Caption,,0,0,0,,Then the world {\c&H0000FFFF&}noticed{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:08.20,0:00:10.25,Caption,,0,0,0,,A moment that changed {\c&H0000FFFF&}everything{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:10.25,0:00:12.30,Caption,,0,0,0,,A new {\c&H0000FFFF&}chapter{\c&H00FFFFFF&} began.
+          Dialogue: 0,0:00:12.30,0:00:14.35,Caption,,0,0,0,,I found my {\c&H0000FFFF&}people{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:14.35,0:00:16.40,Caption,,0,0,0,,For a moment, I had it {\c&H0000FFFF&}all{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:16.40,0:00:18.45,Caption,,0,0,0,,But every kingdom has a {\c&H0000FFFF&}goodbye{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:18.45,0:00:20.50,Caption,,0,0,0,,A different city. A different {\c&H0000FFFF&}fight{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:20.50,0:00:22.55,Caption,,0,0,0,,The lights were {\c&H0000FFFF&}brighter{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:22.55,0:00:24.60,Caption,,0,0,0,,Then came the hardest {\c&H0000FFFF&}night{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:24.60,0:00:26.65,Caption,,0,0,0,,I was not {\c&H0000FFFF&}finished{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:26.65,0:00:28.70,Caption,,0,0,0,,I remembered where it {\c&H0000FFFF&}began{\c&H00FFFFFF&}.
+          Dialogue: 0,0:00:28.70,0:00:30.00,Caption,,0,0,0,,The kingdom was never a {\c&H0000FFFF&}place{\c&H00FFFFFF&}.
+          ASS
+
+          python3 - <<'PY'
+          import math, random, struct, wave
+          rate = 44100
+          duration = 30.0
+          total = int(rate * duration)
+          bpm = 104.0
+          beat = 60.0 / bpm
+          # Original royalty-free instrumental bed: warm pads, pulsing bass and soft stadium percussion.
+          chords = [
+              (110.00, 130.81, 164.81),  # A minor
+              (87.31, 110.00, 130.81),   # F
+              (130.81, 164.81, 196.00),  # C
+              (98.00, 123.47, 146.83),   # G
+          ]
+          melody = [440.00, 523.25, 587.33, 523.25, 392.00, 440.00, 523.25, 659.25]
+          rng = random.Random(22)
+          pcm = bytearray()
+          for n in range(total):
+              t = n / rate
+              bar = int(t // 2.0) % 4
+              phase = t % 2.0
+              chord = chords[bar]
+              pad = sum(math.sin(2.0 * math.pi * f * t) for f in chord) / 3.0
+              pad += 0.30 * math.sin(2.0 * math.pi * chord[0] * 0.5 * t)
+              pulse = 0.20 * math.sin(2.0 * math.pi * chord[0] * t) * (0.5 + 0.5 * math.cos(2.0 * math.pi * phase / 2.0))
+              note_index = int(t / (beat * 0.5)) % len(melody)
+              note_phase = (t % (beat * 0.5)) / (beat * 0.5)
+              arp = 0.10 * math.sin(2.0 * math.pi * melody[note_index] * t) * max(0.0, 1.0 - note_phase) ** 1.7
+              beat_pos = (t % beat)
+              beat_index = int(t / beat)
+              kick = 0.0
+              if beat_index % 4 in (0, 2):
+                  kick = 0.28 * math.sin(2.0 * math.pi * (52.0 - 18.0 * min(beat_pos / 0.18, 1.0)) * t) * math.exp(-beat_pos * 18.0)
+              snare = 0.0
+              if beat_index % 4 in (1, 3):
+                  noise = rng.uniform(-1.0, 1.0)
+                  snare = 0.075 * noise * math.exp(-beat_pos * 24.0)
+              hat = 0.018 * rng.uniform(-1.0, 1.0) * math.exp(-beat_pos * 38.0)
+              fade_in = min(1.0, t / 1.2)
+              fade_out = min(1.0, max(0.0, (duration - t) / 2.5))
+              sample = (0.22 * pad + pulse + arp + kick + snare + hat) * fade_in * fade_out
+              sample = max(-0.95, min(0.95, sample))
+              pcm.extend(struct.pack("<h", int(sample * 32767)))
+          with wave.open("output/original_cinematic_bed.wav", "wb") as wav:
+              wav.setnchannels(1)
+              wav.setsampwidth(2)
+              wav.setframerate(rate)
+              wav.writeframes(pcm)
+          PY
+          ffprobe -v error -show_entries format=duration -of default=nw=1 output/original_cinematic_bed.wav
+
+      - name: Render final 30-second 720p vertical 30 FPS MP4
+        shell: bash
+        run: |
+          set -euo pipefail
+          ffmpeg -hide_banner -loglevel error -y \
+            -i output/concatenated.mp4 \
+            -i output/original_cinematic_bed.wav \
+            -vf "subtitles=output/captions.ass:fontsdir=/usr/share/fonts/truetype/liberation,format=yuv420p" \
+            -af "volume=0.72,afade=t=in:st=0:d=0.7,afade=t=out:st=27:d=3" \
+            -t 30 -frames:v 900 -r 30 -fps_mode cfr \
+            -c:v libx264 -preset medium -crf 18 \
+            -c:a aac -b:a 192k -ar 44100 \
+            -movflags +faststart \
+            output/roblox_football_story_30s_720x1280_30fps.mp4
+          ffprobe -v error -count_frames \
+            -show_entries format=duration,size \
+            -show_entries stream=codec_name,width,height,r_frame_rate,avg_frame_rate,nb_read_frames \
+            -of json output/roblox_football_story_30s_720x1280_30fps.mp4 | tee output/final-video-info.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("output/final-video-info.json"))
+          v=next(s for s in d["streams"] if s.get("codec_name") in ("h264","hevc"))
+          assert v["width"] == 720 and v["height"] == 1280, v
+          assert v["r_frame_rate"] == "30/1", v
+          assert int(v.get("nb_read_frames",0)) == 900, v
+          dur=float(d["format"]["duration"])
+          assert 29.9 <= dur <= 30.1, dur
+          print("FINAL VIDEO VERIFIED:", v["width"], "x", v["height"], v["r_frame_rate"], v["nb_read_frames"], "frames", dur, "seconds")
+          PY
+          ffmpeg -hide_banner -loglevel error -y \
+            -i output/roblox_football_story_30s_720x1280_30fps.mp4 \
+            -vf "select='eq(n,0)+eq(n,60)+eq(n,120)+eq(n,180)+eq(n,240)+eq(n,300)+eq(n,360)+eq(n,420)+eq(n,480)+eq(n,540)+eq(n,600)+eq(n,660)+eq(n,720)+eq(n,780)+eq(n,840)',scale=160:284,tile=3x5" \
+            -frames:v 1 output/contact-sheet.jpg
+          cat > output/production-manifest.json <<'JSON'
+          {
+            "project": "The Kingdom I Left — Roblox Football Story",
+            "scenes": 15,
+            "source_model": "FastWan2.2-TI2V-5B-Q6_K",
+            "source_scene_resolution": "480x832",
+            "source_scene_rate": "16 FPS",
+            "final_resolution": "720x1280",
+            "final_fps": 30,
+            "final_frames": 900,
+            "final_duration_seconds": 30,
+            "interpolation": "FFmpeg minterpolate motion-compensated 16-to-30 FPS",
+            "captions": "ASS, bold white with yellow emphasis",
+            "audio": "Original synthesized cinematic instrumental"
+          }
+          JSON
+          ls -lh output/roblox_football_story_30s_720x1280_30fps.mp4 output/contact-sheet.jpg output/final-video-info.json
+
+      - name: Upload completed video, thumbnails and production logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-football-story-final-30fps
+          path: |
+            output/roblox_football_story_30s_720x1280_30fps.mp4
+            output/contact-sheet.jpg
+            output/final-video-info.json
+            output/production-manifest.json
+            output/captions.ass
+            output/original_cinematic_bed.wav
+            clips/scene_*.log
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7
