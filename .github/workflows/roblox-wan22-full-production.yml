@@ -195,12 +195,14 @@ jobs:
           ldd "$CLI" | tee clips/engine-dependencies.txt
 
       - name: Install FFmpeg
+        if: matrix.use_anchor == true
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           ffmpeg -version | head -3
 
       - name: Normalize source character reference for WAN
+        if: matrix.use_anchor == true
         shell: bash
         run: |
           set -euo pipefail
@@ -216,7 +218,7 @@ jobs:
           free -h | tee clips/memory-before.txt
           df -h / | tee clips/disk-before.txt
 
-      - name: Generate WAN 2.2 image-to-video scene
+      - name: Generate WAN 2.2 scene
         shell: bash
         run: |
           set -o pipefail
